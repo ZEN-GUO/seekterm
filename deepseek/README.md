@@ -5,7 +5,7 @@ version is archived at [`../archive/chatgpt/`](../archive/chatgpt/README.md).
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.4.0)
+## Current scope (v0.5.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -35,12 +35,55 @@ version is archived at [`../archive/chatgpt/`](../archive/chatgpt/README.md).
   palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`, `/attach`, `/detach`,
   `/sessions`, `/native`, `/stop`, `/redraw`, `/help`, `/quit`, and native toggle
   (`Alt+Shift+H` plus the `☤ HERMES` return pill).
-- **Responsive layout** — the banner/panel, status rule, tab strip, composer and overlays adapt at
-  920/760/600/520/390px breakpoints. Lower-priority status metrics (think/search, then model/time,
-  and the title) are hidden as space shrinks, the status line never clips, the tab strip scrolls and
-  keeps the active tab visible, and a `resize`/`visualViewport` handler re-grows the composer and
-  preserves bottom-follow. The interface still targets the dense monospace Hermes look rather than
-  a card-based web layout.
+- **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
+  component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
+  ultra-wide screens, type scales fluidly on both axes with a taller scale for portrait windows
+  (`max-aspect-ratio: 3/4`), and short windows compact or hide decorative chrome. The status rule
+  measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
+  strip scrolls and keeps the active tab visible; `resize`/`visualViewport` handling re-grows the
+  composer and preserves bottom-follow. The interface still targets the dense monospace Hermes
+  look rather than a card-based web layout.
+
+## Responsive conventions used
+
+The layout follows the usual web-responsive playbook rather than treating only "phone width" as a
+special case:
+
+- **Fluid type with clamps** — `clamp()` keeps the 1440px desktop baseline dense, scales up for
+  high-resolution/wide windows, and caps before type gets cartoonish. The scale depends on both
+  `vw` and `vh`, with a portrait (`max-aspect-ratio: 3/4`) tier for tall monitors.
+- **Measure, not just width** — above 1440px the terminal column stays centred at 1440px rather than
+  stretching code and prose into 2500px+ lines.
+- **Height and aspect-ratio media queries** — short windows (`max-height: 700px`) use a compact
+  header and hide the caduceus; at `max-height: 600px` the decorative session panel is removed so the
+  transcript and composer keep usable space.
+- **Dynamic viewport units** — the composer's max height and font-scale fallbacks use `dvh`, and the
+  composer auto-grow uses `visualViewport.height` when available.
+- **Measured overflow, not guessed breakpoints** — font scaling can change how many status fields fit
+  at a given pixel width, so `fitStatus()` measures the real status rule and hides fields in priority
+  order. This is a small JS complement to media queries, not a layout dependency.
+- **Safe-area padding** — the footer respects `env(safe-area-inset-bottom)` for mobile browsers.
+
+References: [Chrome for Developers — Responsive design](https://developer.chrome.com/docs/modern-web-guidance/guides/css/responsive-design),
+[web.dev — Media features and viewport dimensions](https://web.dev/learn/design/media-features).
+
+### How Hermes TUI itself handles aspect ratios
+
+Hermes Agent's TUI is cell-grid based, so its "responsive design" is primarily column-tiering:
+
+- In `branding.tsx`, the banner switches full art → compact banner → text → hidden using
+  `HIDE_BELOW = 34` and `COMPACT_FROM = 58`; the session panel switches to its two-column form only
+  when `cols >= 90` and there is enough room for the hero and info columns.
+- The main app state tracks `stdout.columns` for reflow; terminal height is handled by the flex
+  transcript viewport and by row budgets in overlays/pagers (for example `agentsOverlay` reads
+  `stdout.rows`). A tall terminal simply gets more transcript rows; the TUI does not scale glyphs,
+  centre the transcript or create a wider margin.
+
+That behavior is visible in [`branding.tsx`](../../research/hermes/install/hermes-agent/ui-tui/src/components/branding.tsx),
+[`useMainApp.ts`](../../research/hermes/install/hermes-agent/ui-tui/src/app/useMainApp.ts) and
+[`agentsOverlay.tsx`](../../research/hermes/install/hermes-agent/ui-tui/src/components/agentsOverlay.tsx).
+This web overlay keeps the same column-tier spirit but adds the web-specific measure cap, fluid
+type, height compaction and portrait scale needed for arbitrary browser windows.
 
 The TUI deliberately avoids glow, curvature, scanlines and amber CRT treatment. The tab strip uses
 terminal/tmux-like text rather than web cards; it can be removed later if it feels too much like
@@ -66,9 +109,15 @@ The test chats used for this pass are synthetic and safe to inspect:
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
-- **Responsive** — the offline Chrome test resizes from 1920x1080 down to 320x568, checks app/scroll/
-  message/status/panel overflow, footer visibility, active-tab visibility, palette geometry, and
-  the multi-tab strip after a reload.
+- **Responsive** — the offline Chrome test covers 17 viewports across portrait, wide, square,
+  short-landscape and phone aspect ratios, including 1440x2560, 2560x1440, 3840x2160, 1080x1920,
+  1024x1366, 1920x1080, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
+  app/scroll/message/status/panel overflow, footer visibility, active-tab visibility, shell
+  centring, font-scale expectations, palette geometry and the multi-tab strip after a reload.
+- **Live resize proof** — v0.5.0 was reloaded in the live DeepSeek chat and resized to 1440x2560,
+  2560x1440 and 1080x1920. The 1440x2560 layout used 24px type, 1440px shell width and 1351px
+  content width; the 2560x1440 layout used ~18px type inside a centred 1440px shell. Both kept the
+  three benign test tabs, both KaTeX formulas and no `.katex-error`.
 
 ![Live complex Markdown rendering](live-markdown.png)
 
@@ -76,7 +125,13 @@ The test chats used for this pass are synthetic and safe to inspect:
 
 ![Live KaTeX display and inline math](live-katex.png)
 
+![Live 1440x2560 portrait layout](live-1440x2560.png)
+
 ![Compact 390px preview layout](responsive-390.png)
+
+![Tall 1440x2560 portrait preview layout](portrait-1440x2560.png)
+
+![Centred 1440px column on a 2560x1440 desktop](wide-2560x1440.png)
 
 ## Files
 
@@ -90,10 +145,13 @@ The test chats used for this pass are synthetic and safe to inspect:
 - `preview.png`, `preview-palette.png` — offline preview and command palette.
 - `katex-preview.png` — KaTeX inline/display rendering in the offline preview.
 - `responsive-390.png` — compact 390px-wide preview layout.
+- `portrait-1440x2560.png` — the tall portrait desktop layout that motivated the v0.5 pass.
+- `wide-2560x1440.png` — centred 1440px column on an ultra-wide desktop.
 - `live-deepseek.png` — reasoning + persistent session tabs on the live site.
 - `live-markdown.png` / `live-markdown-top.png` — live complex Markdown test.
 - `live-attachment.png` — live file upload test.
 - `live-katex.png` — live DeepSeek display/inline math test.
+- `live-1440x2560.png` / `live-2560x1440.png` — live v0.5.0 portrait/wide resize proof.
 
 ## Preview / install
 
@@ -122,7 +180,7 @@ npm test           # build, then run the offline Chrome test suite
 `/usr/bin/google-chrome`, `/usr/bin/chromium`, `/usr/bin/chromium-browser`. The test starts its own
 static server and a fresh browser context, so it does not touch the user's browser profile or
 DeepSeek session. Tests cover KaTeX output, source math extraction, complex Markdown, the simulated
-file picker, upload/attachment state, tab seeding and eight viewport sizes.
+file picker, upload/attachment state, tab seeding and 17 viewport sizes.
 
 Edit `deepseek/src/hermes-tui.user.js` — not the generated file. The build requires the pinned
 `katex@0.19.2` dev dependency and produces a deterministic output. `deepseek/hermes-tui.user.js` is

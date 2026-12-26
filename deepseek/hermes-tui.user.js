@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.4.0
+// @version      0.5.0
 // @description  Hermes Agent TUI look for DeepSeek Chat, with KaTeX math
 // @match        https://chat.deepseek.com/*
 // @noframes
@@ -31,7 +31,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const MAX_TABS = 7;
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -900,16 +900,25 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       --prompt: ${C.prompt}; --label: ${C.label}; --muted: ${C.muted}; --status: ${C.status};
       --good: ${C.statusGood}; --warn: ${C.statusWarn}; --bad: ${C.statusBad}; --critical: ${C.statusCritical};
       --error: ${C.error}; --ok: ${C.ok}; --fade: ${C.listFade}; --blue: ${C.shellDollar};
+      /* Responsive strategy:
+         - component tiers follow terminal columns (Hermes TUI-style)
+         - type is fluid across both axes, with a taller portrait scale
+         - a 1440px max column keeps line length and proportions sane on ultra-wide screens
+         - height queries compact decorative chrome; JS fits the status rule to the measured width */
+      --ui-font: clamp(14px, calc(7.2px + 0.21vw + 0.38vh), 20px);
+      --ui-font: clamp(14px, calc(7.2px + 0.21vw + 0.38dvh), 20px);
+      --shell-max: 1440px;
       position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;
       background: var(--bg); color: var(--text);
       font-family: "JetBrains Mono", "JetBrains Mono NL", "Fira Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-      font-size: 14px; line-height: 1.42; letter-spacing: 0; text-rendering: geometricPrecision;
+      font-size: var(--ui-font); line-height: 1.42; letter-spacing: 0; text-rendering: geometricPrecision;
       font-variant-ligatures: none; display: flex; flex-direction: column; overflow: hidden;
       --glyph-font: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
     }
     .ht-app button, .ht-app input, .ht-app textarea { font: inherit; }
     .ht-app[hidden] { display: none; }
-    .ht-tabs { flex: 0 0 auto; display: flex; align-items: stretch; min-height: 30px; padding: 4px 26px 0; background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
+    .ht-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: var(--shell-max); margin-inline: auto; }
+    .ht-tabs { flex: 0 0 auto; display: flex; align-items: stretch; min-height: 2.14em; padding: 0.29em 1.86em 0; background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
     .ht-tabs::-webkit-scrollbar { display: none; }
     .ht-tab { display: inline-flex; align-items: center; padding: 3px 1.2ch 4px; color: var(--label); border-bottom: 2px solid transparent; cursor: pointer; user-select: none; flex: 0 0 auto; }
     .ht-tab:hover { color: var(--primary); }
@@ -922,17 +931,17 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-tab-add { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 1.2ch 4px; color: var(--accent); cursor: pointer; user-select: none; }
     .ht-tab-add:hover { background: var(--active); }
     .ht-tab-empty { display: inline-flex; align-items: center; padding: 3px 1.2ch 4px; color: var(--muted); flex: 0 0 auto; }
-    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px 26px 6px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior: contain; }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1em 1.86em 0.43em; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior: contain; }
     .ht-scroll::-webkit-scrollbar { width: 8px; }
     .ht-scroll::-webkit-scrollbar-thumb { background: var(--border); border: 2px solid var(--bg); border-radius: 0; }
     .ht-scroll::-webkit-scrollbar-track { background: transparent; }
     .ht-stream { min-width: 0; width: 100%; }
-    .ht-banner { margin: 0 0 10px; }
-    .ht-logo { margin: 0; white-space: pre; overflow: hidden; font-family: inherit; font-size: clamp(7px, 0.98vw, 14px); line-height: 1.06; font-weight: 400; }
-    .ht-tagline { color: var(--muted); margin: 5px 0 0; white-space: pre-wrap; }
-    .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 8px; }
+    .ht-banner { margin: 0 0 0.71em; }
+    .ht-logo { margin: 0; white-space: pre; overflow: hidden; font-family: inherit; font-size: clamp(8px, calc(0.85vw + 0.35vh), 1em); line-height: 1.06; font-weight: 400; }
+    .ht-tagline { color: var(--muted); margin: 0.36em 0 0; white-space: pre-wrap; }
+    .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 0.57em; }
     .ht-compact span { color: var(--muted); font-weight: 400; }
-    .ht-panel { border: 1px solid var(--border); border-radius: 7px; padding: 15px 20px 13px; margin: 11px 0 18px; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 3ch; align-items: start; }
+    .ht-panel { border: 1px solid var(--border); border-radius: 7px; padding: 1.07em 1.43em 0.93em; margin: 0.79em 0 1.29em; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 3ch; align-items: start; }
     .ht-hero { min-width: 0; }
     .ht-caduceus { margin: 0; white-space: pre; font-family: inherit; font-size: 1em; line-height: 1.06; overflow: hidden; }
     .ht-hero-model { margin-top: 0.55em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1003,10 +1012,10 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-think-body { margin: 0.25em 0 0; padding-left: 2.2ch; border-left: 1px solid var(--border); color: var(--muted); font-size: 0.94em; }
     .ht-think-body .ht-code { margin: 0.3em 0 0.5em; }
     .ht-code { border: 1px solid var(--border); background: var(--surface); margin: 0.4em 0 0.8em; min-width: 0; }
-    .ht-code-head { display: flex; justify-content: space-between; gap: 2ch; padding: 3px 8px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 0.9em; }
-    .ht-code pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; tab-size: 2; color: var(--text); font-family: inherit; }
+    .ht-code-head { display: flex; justify-content: space-between; gap: 2ch; padding: 0.21em 0.57em; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 0.9em; }
+    .ht-code pre { margin: 0; padding: 0.57em 0.71em; overflow-x: auto; white-space: pre; tab-size: 2; color: var(--text); font-family: inherit; }
     .ht-code code { background: transparent; padding: 0; color: var(--text); }
-    .ht-footer { position: relative; flex: 0 0 auto; padding: 2px 26px 14px; background: var(--bg); }
+    .ht-footer { position: relative; flex: 0 0 auto; padding: 0.14em 1.86em max(1em, env(safe-area-inset-bottom)); background: var(--bg); }
     .ht-attachments { display: flex; flex-wrap: wrap; gap: 0.3em 2ch; margin: 0 0 3px; color: var(--muted); white-space: pre-wrap; font-size: 0.94em; }
     .ht-attachments[hidden] { display: none; }
     .ht-attach { color: var(--muted); }
@@ -1017,14 +1026,15 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-status .ht-spacer { flex: 1 1 auto; min-width: 2ch; }
     .ht-status .ht-right { color: var(--label); overflow: hidden; text-overflow: ellipsis; max-width: 48%; }
     .ht-status .ht-right.title { color: var(--accent); font-weight: 700; }
+    .ht-status .ht-fit-hide { display: none !important; }
     .ht-status .ht-status-text { color: var(--good); }
     .ht-status .ht-status-text.busy { color: var(--warn); }
     .ht-composer { display: flex; align-items: flex-start; gap: 1ch; min-height: 1.45em; margin-top: 2px; }
     .ht-prompt { font-family: var(--glyph-font); color: var(--prompt); font-weight: 700; white-space: pre; flex: 0 0 auto; user-select: none; }
-    #ht-input { flex: 1 1 auto; min-width: 0; width: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 0; background: transparent; color: var(--text); caret-color: var(--accent); line-height: 1.42; min-height: 1.42em; max-height: 30vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+    #ht-input { flex: 1 1 auto; min-width: 0; width: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 0; background: transparent; color: var(--text); caret-color: var(--accent); line-height: 1.42; min-height: 1.42em; max-height: 30vh; max-height: 30dvh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
     #ht-input::placeholder { color: var(--muted); opacity: 0.9; }
     #ht-input::selection { background: var(--selection); color: var(--text); }
-    .ht-suggest { position: absolute; left: 26px; right: 26px; bottom: 100%; margin-bottom: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 4px 0; max-height: 42vh; overflow: auto; z-index: 3; }
+    .ht-suggest { position: absolute; left: 1.86em; right: 1.86em; bottom: 100%; margin-bottom: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 4px 0; max-height: 42vh; max-height: 42dvh; overflow: auto; z-index: 3; }
     .ht-suggest[hidden] { display: none; }
     .ht-suggest-row { display: grid; grid-template-columns: 2ch 11ch minmax(0, 1fr); gap: 1ch; padding: 3px 10px; cursor: pointer; align-items: baseline; }
     .ht-suggest-row.selected { background: var(--active); }
@@ -1034,7 +1044,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-suggest-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-overlays { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
     .ht-overlay { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 7vh 24px 24px; background: rgba(16, 16, 20, 0.72); pointer-events: auto; }
-    .ht-modal { width: min(880px, 94vw); max-height: 82vh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .ht-modal { width: min(880px, 94vw); max-height: 82vh; max-height: 82dvh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
     .ht-modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 2ch; padding: 10px 14px 8px; border-bottom: 1px solid var(--border); color: var(--primary); font-weight: 700; }
     .ht-modal-head .hint { color: var(--muted); font-weight: 400; font-size: 0.92em; }
     .ht-modal-input { width: 100%; border: 0; border-bottom: 1px solid var(--border); outline: 0; padding: 9px 14px; background: var(--surface); color: var(--text); caret-color: var(--accent); }
@@ -1066,11 +1076,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-suggest { left: 16px; right: 16px; }
     }
     @media (max-width: 760px) {
-      .ht-app { font-size: 13.5px; }
+      .ht-app { --ui-font: 13.5px; }
       .ht-metric-think, .ht-metric-search { display: none; }
     }
     @media (max-width: 600px) {
-      .ht-app { font-size: 13px; }
+      .ht-app { --ui-font: 13px; }
       .ht-logo, .ht-tagline { display: none; }
       .ht-compact { display: block; }
       .ht-panel { padding: 12px; }
@@ -1081,11 +1091,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-status .ht-right, .ht-status .ht-rule-tail { display: none; }
       .ht-suggest { left: 12px; right: 12px; }
       .ht-overlay { padding: 4vh 12px 12px; }
-      .ht-modal { width: 100%; max-height: 90vh; }
+      .ht-modal { width: 100%; max-height: 90vh; max-height: 90dvh; }
       .ht-modal-foot > span:last-child { display: none; }
     }
     @media (max-width: 520px) {
-      .ht-app { font-size: 12.5px; }
+      .ht-app { --ui-font: 12.5px; }
       .ht-tabs { padding-left: 8px; padding-right: 8px; }
       .ht-scroll { padding-left: 8px; padding-right: 8px; }
       .ht-footer { padding-left: 8px; padding-right: 8px; }
@@ -1103,11 +1113,29 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-panel-title { white-space: normal; }
     }
     @media (max-width: 390px) {
-      .ht-app { font-size: 12px; }
+      .ht-app { --ui-font: 12px; }
       .ht-metric-time { display: none; }
       .ht-tab-title { max-width: 10ch; }
       .ht-tabs { min-height: 28px; }
       .ht-panel-summary { white-space: normal; }
+    }
+    @media (min-width: 900px) and (max-aspect-ratio: 3/4) {
+      .ht-app {
+        --ui-font: clamp(18px, calc(0.28vw + 0.78vh), 24px);
+        --ui-font: clamp(18px, calc(0.28vw + 0.78dvh), 24px);
+      }
+    }
+    @media (max-height: 700px) {
+      .ht-logo, .ht-tagline { display: none; }
+      .ht-compact { display: block; }
+      .ht-hero { display: none; }
+      .ht-banner { margin-bottom: 0.35em; }
+      .ht-panel { grid-template-columns: minmax(0, 1fr); padding: 0.75em 1em 0.7em; margin: 0.45em 0 0.8em; }
+      .ht-panel-title { margin-bottom: 0.5ch; }
+    }
+    @media (max-height: 600px) {
+      .ht-panel { display: none; }
+      .ht-scroll { padding-top: 0.65em; }
     }
   `;
 
@@ -1132,48 +1160,50 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     ].map(([k, v]) => `<div class="ht-tool-row"><span class="k">${esc(k)}: </span><span class="v">${esc(v)}</span></div>`).join('');
     const systemText = 'Hermes TUI simulation for DeepSeek Chat. Reads the active conversation, writes through the native composer, mirrors the native DeepThink and Smart Search toggles, shows reasoning, and uses no separate API key.';
     return `
-      <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open sessions"></div>
-      <div class="ht-scroll" id="ht-scroll" tabindex="-1">
-        <div class="ht-stream">
-          <div class="ht-banner">
-            <pre class="ht-logo" aria-label="HERMES-AGENT">${logo}</pre>
-            <div class="ht-tagline">☤ Nous Research · Messenger of the Digital Gods</div>
-            <div class="ht-compact">☤ HERMES-AGENT <span>· web harness</span></div>
-          </div>
-          <div class="ht-panel" id="ht-panel">
-            <div class="ht-hero">
-              <pre class="ht-caduceus" aria-hidden="true">${caduceus}</pre>
-              <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · deepseek.com</span></div>
-              <div class="ht-hero-path"><span id="ht-cwd">~/deepseek/new</span></div>
-              <div class="ht-session"><span>Session: </span><span id="ht-session-id">new</span></div>
+      <div class="ht-shell">
+        <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open sessions"></div>
+        <div class="ht-scroll" id="ht-scroll" tabindex="-1">
+          <div class="ht-stream">
+            <div class="ht-banner">
+              <pre class="ht-logo" aria-label="HERMES-AGENT">${logo}</pre>
+              <div class="ht-tagline">☤ Nous Research · Messenger of the Digital Gods</div>
+              <div class="ht-compact">☤ HERMES-AGENT <span>· web harness</span></div>
             </div>
-            <div class="ht-info">
-              <div class="ht-panel-title">Hermes Agent <span class="muted">v${VERSION} · web harness</span></div>
-              <details class="ht-acc" open>
-                <summary>Available Tools</summary>
-                <div class="ht-acc-body">${toolRows}</div>
-              </details>
-              <details class="ht-acc">
-                <summary>Available Skills <span class="ht-acc-count">(3)</span> <span class="ht-acc-suffix">in 1 category</span></summary>
-                <div class="ht-acc-body">${skillRows}</div>
-              </details>
-              <details class="ht-acc">
-                <summary>System Prompt <span class="ht-acc-count">— ${systemText.length.toLocaleString()} chars</span></summary>
-                <div class="ht-acc-body"><div class="ht-tool-row"><span class="v">${esc(systemText)}</span></div></div>
-              </details>
-              <div class="ht-panel-summary">9 tools · 3 skills · <span class="muted">/help for commands</span></div>
+            <div class="ht-panel" id="ht-panel">
+              <div class="ht-hero">
+                <pre class="ht-caduceus" aria-hidden="true">${caduceus}</pre>
+                <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · deepseek.com</span></div>
+                <div class="ht-hero-path"><span id="ht-cwd">~/deepseek/new</span></div>
+                <div class="ht-session"><span>Session: </span><span id="ht-session-id">new</span></div>
+              </div>
+              <div class="ht-info">
+                <div class="ht-panel-title">Hermes Agent <span class="muted">v${VERSION} · web harness</span></div>
+                <details class="ht-acc" open>
+                  <summary>Available Tools</summary>
+                  <div class="ht-acc-body">${toolRows}</div>
+                </details>
+                <details class="ht-acc">
+                  <summary>Available Skills <span class="ht-acc-count">(3)</span> <span class="ht-acc-suffix">in 1 category</span></summary>
+                  <div class="ht-acc-body">${skillRows}</div>
+                </details>
+                <details class="ht-acc">
+                  <summary>System Prompt <span class="ht-acc-count">— ${systemText.length.toLocaleString()} chars</span></summary>
+                  <div class="ht-acc-body"><div class="ht-tool-row"><span class="v">${esc(systemText)}</span></div></div>
+                </details>
+                <div class="ht-panel-summary">9 tools · 3 skills · <span class="muted">/help for commands</span></div>
+              </div>
             </div>
+            <div class="ht-messages" id="ht-messages" aria-live="polite"></div>
           </div>
-          <div class="ht-messages" id="ht-messages" aria-live="polite"></div>
         </div>
-      </div>
-      <div class="ht-footer">
-        <div class="ht-suggest" id="ht-suggest" hidden role="listbox" aria-label="Command suggestions"></div>
-        <div class="ht-attachments" id="ht-attachments" hidden></div>
-        <div class="ht-status" id="ht-status"></div>
-        <div class="ht-composer">
-          <span class="ht-prompt" aria-hidden="true">❯</span>
-          <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Hermes composer"></textarea>
+        <div class="ht-footer">
+          <div class="ht-suggest" id="ht-suggest" hidden role="listbox" aria-label="Command suggestions"></div>
+          <div class="ht-attachments" id="ht-attachments" hidden></div>
+          <div class="ht-status" id="ht-status"></div>
+          <div class="ht-composer">
+            <span class="ht-prompt" aria-hidden="true">❯</span>
+            <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Hermes composer"></textarea>
+          </div>
         </div>
       </div>
       <div class="ht-overlays" id="ht-overlays"></div>
@@ -1268,6 +1298,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', onViewportResize, { passive: true });
     }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (state.built) fitStatus();
+      }).catch(() => {});
+    }
 
     state.observer = new MutationObserver(() => {
       if (!state.enabled || state.overlay) return;
@@ -1345,6 +1380,30 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       `<span class="ht-spacer"></span>` +
       `<span class="ht-rule ht-rule-tail">\u00a0─\u00a0</span>` +
       `<span class="${rightClass}">${esc(right)}</span>`;
+    fitStatus();
+  }
+
+  const STATUS_FIT_GROUPS = [
+    ['.ht-metric-think'],
+    ['.ht-metric-search'],
+    ['.ht-rule-tail', '.ht-right'],
+    ['.ht-metric-model'],
+    ['.ht-metric-time'],
+    ['.ht-metric-msgs']
+  ];
+
+  function fitStatus() {
+    const el = state.statusEl;
+    if (!el || !el.clientWidth) return;
+    el.querySelectorAll('.ht-fit-hide').forEach((node) => node.classList.remove('ht-fit-hide'));
+    if (el.scrollWidth <= el.clientWidth + 1) return;
+    for (const selectors of STATUS_FIT_GROUPS) {
+      const nodes = selectors.map((selector) => el.querySelector(selector)).filter(Boolean);
+      if (!nodes.length) continue;
+      if (nodes.some((node) => window.getComputedStyle(node).display === 'none')) continue;
+      nodes.forEach((node) => node.classList.add('ht-fit-hide'));
+      if (el.scrollWidth <= el.clientWidth + 1) break;
+    }
   }
 
   function renderMessages(force) {
@@ -1897,7 +1956,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     const input = state.inputEl;
     if (!input) return;
     input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.3)) + 'px';
+    const viewportHeight = window.visualViewport?.height || window.innerHeight;
+    input.style.height = Math.min(input.scrollHeight, Math.round(viewportHeight * 0.3)) + 'px';
   }
 
   function onComposerInput() {
@@ -1978,6 +2038,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
       autoGrow();
+      fitStatus();
       if (state.follow && state.scrollEl) {
         state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
       }

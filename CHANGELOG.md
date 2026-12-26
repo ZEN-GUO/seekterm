@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — 2026-12-25
+
+- Fix tall/portrait and ultra-wide browser layouts: centre the terminal in a
+  1440px max-width shell, use a fluid type scale driven by both viewport axes,
+  and use a taller type scale for portrait aspect ratios (including
+  1440x2560) so the interface uses the available height instead of staying at
+  a small desktop size.
+- Add height-aware responsive chrome: compact banner/hero below 700px height
+  and hide the decorative session panel below 600px height. Uses `dvh`/safe
+  area fallbacks and a visualViewport-aware composer.
+- Add measured status-rule fitting so scaled type cannot clip the status line.
+- Extend the offline test suite from 8 to 17 viewports, including 1440x2560,
+  2560x1440, 3840x2160, 1080x1920, 1024x1366, 1200x1200 and 844x390, and
+  assert shell centring, max width, type-scale tiers and height compaction.
+
 ## 0.4.0 — 2026-12-25
 
 - Bundle KaTeX 0.19.2 (runtime, CSS and WOFF2 fonts) into the self-contained

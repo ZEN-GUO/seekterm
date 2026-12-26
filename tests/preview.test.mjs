@@ -142,14 +142,24 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       )
     ));
 
-    // Resize the real viewport. Every breakpoint must avoid horizontal
-    // overflow, keep the composer/status mounted, and keep the visible status
-    // line intact (the compact mode intentionally hides lower-priority data).
+    // Resize the real viewport across portrait, square, laptop, short-landscape
+    // and 4K aspect ratios. Layout must avoid horizontal overflow, keep the
+    // composer/status mounted, respect the centered max-width shell and font
+    // scale, and keep the visible status line intact.
     for (const [width, height] of [
+      [1440, 2560],
+      [2560, 1440],
+      [3840, 2160],
+      [1080, 1920],
+      [1024, 1366],
       [1920, 1080],
-      [1440, 900],
+      [1366, 768],
+      [1440, 1000],
+      [1200, 1200],
       [1024, 768],
       [768, 1024],
+      [844, 390],
+      [1280, 600],
       [600, 900],
       [480, 800],
       [390, 844],
@@ -160,6 +170,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       const metrics = await page.evaluate(() => {
         const root = document.getElementById('hermes-tui-host').shadowRoot;
         const app = root.querySelector('.ht-app');
+        const shell = root.querySelector('.ht-shell');
         const scroll = root.querySelector('#ht-scroll');
         const messages = root.querySelector('#ht-messages');
         const status = root.querySelector('#ht-status');
@@ -168,11 +179,15 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         const tabs = root.querySelector('#ht-tabs');
         const input = root.querySelector('#ht-input');
         const active = root.querySelector('.ht-tab.active');
+        const shellRect = shell.getBoundingClientRect();
         const footerRect = footer.getBoundingClientRect();
         const tabsRect = tabs.getBoundingClientRect();
         const activeRect = active.getBoundingClientRect();
         return {
           app: [app.scrollWidth, app.clientWidth],
+          shell: [Math.round(shellRect.left), Math.round(shellRect.right), Math.round(shellRect.width)],
+          font: parseFloat(getComputedStyle(app).fontSize),
+          panelDisplay: getComputedStyle(panel).display,
           scroll: [scroll.scrollWidth, scroll.clientWidth],
           messages: [messages.scrollWidth, messages.clientWidth],
           status: [status.scrollWidth, status.clientWidth],
@@ -187,6 +202,21 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         };
       });
       assert.ok(metrics.app[0] <= metrics.app[1] + 1, `${width}: app horizontal overflow`);
+      const expectedShell = Math.min(width, 1440);
+      assert.ok(metrics.shell[2] <= expectedShell + 1, `${width}: shell wider than the max column`);
+      if (width > 1440) {
+        assert.ok(Math.abs((metrics.shell[0] + metrics.shell[1]) / 2 - width / 2) <= 2, `${width}: shell is not centered`);
+      }
+      if (width === 1440 && height === 2560) assert.ok(metrics.font >= 22, 'portrait monitor should use the larger portrait type scale');
+      if (width === 2560 && height === 1440) assert.ok(metrics.font >= 16, 'wide desktop should use the fluid type scale');
+      if (width === 3840 && height === 2160) assert.ok(metrics.font >= 19, '4K should use the capped fluid type scale');
+      if (width === 1440 && height === 1000) assert.ok(metrics.font <= 15, 'desktop baseline should remain dense');
+      if (width === 320 && height === 568) assert.ok(metrics.font <= 13, 'phone should use compact type');
+      if (height <= 600) {
+        assert.equal(metrics.panelDisplay, 'none', `${width}x${height}: low-height layout should drop the panel`);
+      } else if (height >= 768) {
+        assert.notEqual(metrics.panelDisplay, 'none', `${width}x${height}: roomy layout should keep the panel`);
+      }
       assert.ok(metrics.scroll[0] <= metrics.scroll[1] + 1, `${width}: scroll horizontal overflow`);
       assert.ok(metrics.messages[0] <= metrics.messages[1] + 1, `${width}: message overflow`);
       assert.ok(metrics.status[0] <= metrics.status[1] + 1, `${width}: status clipping`);
