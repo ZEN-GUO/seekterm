@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web harness notes</title>
+<style>
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #222; background: #f4f4f1; }
+  .native { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+  .native aside { padding: 18px; border-right: 1px solid #ddd; background: #ececea; }
+  .native aside button, .native aside a { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 7px 9px; border: 0; background: transparent; color: #333; text-decoration: none; font: inherit; }
+  .native aside button { background: #fff; border: 1px solid #ccc; }
+  .native main { max-width: 820px; padding: 38px 46px; }
+  .native h1 { font-size: 26px; margin: 0 0 20px; }
+  .native .mock-message { margin: 0 0 18px; }
+  .native .mock-message.user .whitespace-pre-wrap { background: #ececea; padding: 9px 11px; border-radius: 9px; }
+  .native .mock-message.assistant [data-markdown-text-style] { padding: 2px 0; }
+  .native pre { background: #1c1c22; color: #f2efe6; padding: 12px 14px; overflow: auto; }
+  .native form { display: flex; gap: 8px; margin-top: 30px; }
+  .native .ProseMirror { flex: 1; min-height: 24px; border: 1px solid #ccc; border-radius: 9px; padding: 9px 12px; background: #fff; }
+  .native form button { padding: 8px 14px; }
+</style>
+</head>
+<body>
+<div class="native">
+  <aside>
+    <button id="new-chat" type="button">新聊天</button>
+    <a href="/c/demo" aria-label="Web harness notes">Web harness notes</a>
+    <a href="/c/release" aria-label="Release checklist">Release checklist</a>
+    <a href="/c/terminal-notes" aria-label="Terminal notes">Terminal notes</a>
+    <a href="/c/theme-study" aria-label="Theme study">Theme study</a>
+  </aside>
+  <main>
+    <h1>Web harness notes</h1>
+    <div data-thread-user-message-navigation-content="true">
+      <div data-chatgpt-conversation-selection-target="demo">
+        <div data-turn-key="demo-1">
+          <div class="mock-message user" data-user-message-bubble="true">
+            <div class="whitespace-pre-wrap">How does this web harness read the conversation?</div>
+          </div>
+          <div class="mock-message assistant" data-chatgpt-assistant-response>
+            <h4 class="sr-only">assistant</h4>
+            <div data-markdown-text-style="assistant-message">
+              <h3>Reading the active thread</h3>
+              <p>The harness keeps the native chat DOM as the source of truth. It resolves the active conversation container, then reads only its visible turns.</p>
+              <ul>
+                <li>user messages come from data-user-message-bubble</li>
+                <li>answers come from data-chatgpt-assistant-response</li>
+                <li>streaming text is watched by a mutation observer</li>
+              </ul>
+              <h3>Composer bridge</h3>
+              <p>Text is injected into the native ProseMirror composer and submitted through the page's own send button. That keeps the login, model and tool routing owned by the host page.</p>
+              <pre><code class="language-js">const root = document.querySelector(
+  '[data-chatgpt-conversation-selection-target]'
+);
+const turns = root.querySelectorAll('[data-turn-key]');</code></pre>
+              <p>No separate API key is involved. This preview inlines matching native markup so the userscript can be tested away from chatgpt.com.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <form data-chatgpt-composer>
+      <div class="ProseMirror" contenteditable="true" role="textbox" aria-label="询问 ChatGPT"></div>
+      <button type="submit" aria-label="发送">发送</button>
+    </form>
+  </main>
+</div>
+<script>
+  window.__HERMES_TUI_PREVIEW__ = (() => {
+    const thread = document.querySelector('[data-chatgpt-conversation-selection-target="demo"]');
+    const form = document.querySelector('form[data-chatgpt-composer]');
+    const composer = form.querySelector('[contenteditable="true"]');
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.setAttribute('aria-label', '停止');
+    stop.textContent = 'stop';
+    stop.style.cssText = 'position:fixed;left:0;bottom:0;width:18px;height:18px;padding:0;font-size:8px;';
+    let timer = null;
+
+    const stopStreaming = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+      stop.remove();
+    };
+
+    const addMessage = (role, html) => {
+      const row = document.createElement('div');
+      row.className = 'mock-message ' + role;
+      if (role === 'user') {
+        row.setAttribute('data-user-message-bubble', 'true');
+        row.innerHTML = '<div class="whitespace-pre-wrap"></div>';
+        row.querySelector('.whitespace-pre-wrap').textContent = html;
+      } else {
+        row.setAttribute('data-chatgpt-assistant-response', '');
+        row.innerHTML = '<h4 class="sr-only">assistant</h4><div data-markdown-text-style="assistant-message"></div>';
+        row.querySelector('[data-markdown-text-style]').innerHTML = html;
+      }
+      thread.appendChild(row);
+      return row;
+    };
+
+    const answer = (text) => {
+      const md = text.trim();
+      if (/code|function|program|script/i.test(md)) {
+        return '<p>Here is a small, self-contained example.</p><pre><code class="language-js">function add(a, b) {\n  return a + b;\n}\n\nconsole.log(add(2, 3));</code></pre><p>That is the whole change. The preview response is generated locally, in the same DOM shape the userscript reads.</p>';
+      }
+      return '<p>Received. This preview reply is generated locally so the composer bridge and streaming state can be checked without a model call.</p><ul><li>native composer injection</li><li>mutation-observer refresh</li><li>Hermes-style transcript</li></ul>';
+    };
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = (composer.innerText || '').replace(/\r/g, '').trim();
+      composer.innerHTML = '';
+      if (!text) return;
+      addMessage('user', text);
+      const reply = answer(text);
+      const row = addMessage('assistant', '');
+      const body = row.querySelector('[data-markdown-text-style]');
+      stopStreaming();
+      document.body.appendChild(stop);
+      let i = 0;
+      timer = setInterval(() => {
+        i += 17;
+        body.innerHTML = i < reply.length ? '<p>' + reply.slice(0, i).replace(/<[^>]*>/g, '') + '</p>' : reply;
+        if (i >= reply.length) stopStreaming();
+      }, 45);
+    });
+
+    stop.addEventListener('click', stopStreaming);
+    document.getElementById('new-chat').addEventListener('click', () => {
+      stopStreaming();
+      [...thread.querySelectorAll(':scope > [data-turn-key]')].forEach((el) => el.remove());
+      document.title = 'ChatGPT';
+      composer.innerHTML = '';
+    });
+    document.querySelectorAll('aside a').forEach((a) => a.addEventListener('click', (event) => {
+      event.preventDefault();
+      document.title = a.getAttribute('aria-label') || 'ChatGPT';
+    }));
+    return {
+      newChat: () => document.getElementById('new-chat').click(),
+      get messages() { return thread.querySelectorAll('[data-turn-key]').length; }
+    };
+  })();
+</script>
+<script src="hermes-tui.user.js"></script>
+</body>
+</html>

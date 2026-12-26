@@ -1,0 +1,6 @@
+node_modules/
+test-results/
+tests/.artifacts/
+.playwright-mcp/
+*.log
+.DS_Store
