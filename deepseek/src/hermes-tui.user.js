@@ -1,0 +1,2052 @@
+// ==UserScript==
+// @name         Hermes TUI for DeepSeek
+// @namespace    local.hermes-tui.deepseek
+// @version      0.4.0
+// @description  Hermes Agent TUI look for DeepSeek Chat, with KaTeX math
+// @match        https://chat.deepseek.com/*
+// @noframes
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+// Inlined by scripts/build.mjs. Do not install this source file directly.
+/* __HERMES_KATEX_RUNTIME__ */
+
+(function () {
+  'use strict';
+
+  if (window.top !== window) return;
+  if (document.getElementById('hermes-tui-host')) return;
+
+  // ── Hermes Agent TUI reference constants ─────────────────────────────
+  const HOST_ID = 'hermes-tui-host';
+  const STORE_ENABLED = 'hermesTui.enabled.v1';
+  const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
+  const MAX_TABS = 7;
+  const VERSION = '0.4.0';
+  const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
+  const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
+  const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
+  const MATH_TOKEN_RE = /⟦math:([DI]):([A-Za-z0-9+/=]+)⟧/g;
+
+  const C = {
+    bg: '#101014',
+    surface: '#1a1a2e',
+    activeRow: '#333355',
+    selection: '#3a3a55',
+    primary: '#FFD700',
+    accent: '#FFBF00',
+    border: '#CD7F32',
+    text: '#FFF8DC',
+    prompt: '#FFF8DC',
+    label: '#DAA520',
+    muted: '#CC9B1F',
+    status: '#C0C0C0',
+    statusGood: '#8FBC8F',
+    statusWarn: '#FFD700',
+    statusBad: '#FF8C00',
+    statusCritical: '#FF6B6B',
+    error: '#ef5350',
+    ok: '#4caf50',
+    listFade: '#E6D6A8',
+    shellDollar: '#4dabf7'
+  };
+
+  const LOGO_ART = [
+    '██╗  ██╗███████╗██████╗ ███╗   ███╗███████╗███████╗       █████╗  ██████╗ ███████╗███╗   ██╗████████╗',
+    '██║  ██║██╔════╝██╔══██╗████╗ ████║██╔════╝██╔════╝      ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝',
+    '███████║█████╗  ██████╔╝██╔████╔██║█████╗  ███████╗█████╗███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   ',
+    '██╔══██║██╔══╝  ██╔══██╗██║╚██╔╝██║██╔══╝  ╚════██║╚════╝██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   ',
+    '██║  ██║███████╗██║  ██║██║ ╚═╝ ██║███████╗███████║      ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   ',
+    '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝      ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   '
+  ];
+
+  const CADUCEUS_ART = [
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀',
+    '⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀',
+    '⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀'
+  ];
+
+  const LOGO_GRADIENT = [C.primary, C.primary, C.accent, C.accent, C.border, C.border];
+  const CADUCEUS_GRADIENT = [
+    C.border, C.border, C.accent, C.accent, C.primary, C.primary,
+    C.accent, C.accent, C.border, C.border, C.muted, C.muted, C.muted, C.muted, C.muted
+  ];
+
+  const FACES = ['(｡•́︿•̀｡)', '(◔_◔)', '(¬‿¬)', '( •_•)>⌐■-■', '(⌐■_■)', '(´･_･`)', '◉_◉', '(°ロ°)', '( ˘⌣˘)♡', 'ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ'];
+  const VERBS = ['pondering', 'contemplating', 'musing', 'cogitating', 'ruminating', 'deliberating', 'mulling', 'reflecting', 'processing', 'reasoning', 'analyzing', 'computing', 'synthesizing', 'formulating', 'brainstorming'];
+  const PLACEHOLDERS = [
+    'Ask me anything…',
+    'Try "explain this codebase"',
+    'Try "/help" for commands',
+    'Try "refactor the auth module"',
+    'Try "write a test for…"',
+    'Try "how does the config loader work?"',
+    'Type /attach to add a file'
+  ];
+
+  const NOISE = /(?:thinking|reasoning|analysis|activity|tool calls?|思考|推理|分析|活动)/i;
+
+  // ── Small helpers ─────────────────────────────────────────────────────
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const esc = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const norm = (s) => String(s || '').replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ');
+  const squash = (s) => norm(s).replace(/\s+/g, '');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function encodeMathToken(tex, display) {
+    const bytes = new TextEncoder().encode(String(tex || ''));
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return `⟦math:${display ? 'D' : 'I'}:${btoa(binary)}⟧`;
+  }
+
+  function decodeMathToken(base64) {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function renderMathHtml(tex, display) {
+    const katex = KATEX_RUNTIME && KATEX_RUNTIME.katex;
+    if (katex && typeof katex.renderToString === 'function') {
+      try {
+        return katex.renderToString(String(tex || ''), {
+          displayMode: !!display,
+          throwOnError: false,
+          strict: 'ignore',
+          trust: false
+        });
+      } catch (err) {
+        // Fall through to the readable TeX-source fallback.
+      }
+    }
+    const wrapped = (display ? '$$' : '$') + String(tex || '') + (display ? '$$' : '$');
+    return `<code class="ht-math-fallback">${esc(wrapped)}</code>`;
+  }
+
+  function splitMathTokens(raw) {
+    const math = [];
+    const text = String(raw == null ? '' : raw).replace(MATH_TOKEN_RE, (match, mode, base64) => {
+      let tex = '';
+      try {
+        tex = decodeMathToken(base64);
+      } catch (_) {}
+      math.push({ mode, tex });
+      return `\uE000${math.length - 1}\uE001`;
+    });
+    return { text, math };
+  }
+
+  const fmtDuration = (ms) => {
+    const secs = Math.max(0, Math.floor(ms / 1000));
+    if (secs < 60) return `${secs}s`;
+    if (secs < 3600) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
+    return `${Math.floor(secs / 3600)}h ${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}m`;
+  };
+  const arr = (value) => (Array.isArray(value) ? value : []);
+
+  function htmlLines(lines, colors) {
+    return lines.map((line, i) => `<span style="color:${colors[i] || C.text}">${esc(line)}</span>`).join('\n');
+  }
+
+
+  function loadTabs() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(TABS_KEY) || '[]');
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((tab) => tab && typeof tab.id === 'string' && typeof tab.href === 'string')
+        .map((tab) => {
+          let href = '';
+          try {
+            const url = new URL(tab.href, location.href);
+            if (url.origin === location.origin) href = url.href;
+          } catch (_) {}
+          return {
+            id: tab.id.slice(0, 80),
+            title: String(tab.title || tab.id).slice(0, 160),
+            href
+          };
+        })
+        .filter((tab) => tab.href)
+        .slice(0, MAX_TABS);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveTabs() {
+    try {
+      localStorage.setItem(TABS_KEY, JSON.stringify(state.tabs.slice(0, MAX_TABS)));
+    } catch (_) {}
+  }
+
+  // ── State ────────────────────────────────────────────────────────────
+  const state = {
+    enabled: localStorage.getItem(STORE_ENABLED) !== '0',
+    built: false,
+    host: null,
+    shadow: null,
+    app: null,
+    returnBtn: null,
+    pageStyle: null,
+    scrollEl: null,
+    messagesEl: null,
+    overlaysEl: null,
+    suggestEl: null,
+    inputEl: null,
+    statusEl: null,
+    panelEls: {},
+    tabs: loadTabs(),
+    tabsEl: null,
+    tabsSig: '',
+    attachments: [],
+    attachmentsEl: null,
+    attachmentsSig: '',
+    messages: [],
+    signature: '',
+    localRows: [],
+    title: '',
+    sessionId: '',
+    cwd: '~/deepseek/new',
+    think: null,
+    search: null,
+    busy: false,
+    busySince: 0,
+    startedAt: Date.now(),
+    sending: false,
+    follow: true,
+    firstRender: true,
+    suppressScroll: false,
+    overlay: null,
+    picker: null,
+    suggestions: [],
+    suggestionIndex: 0,
+    syncTimer: 0,
+    observer: null,
+    refreshTimer: 0,
+    url: location.href,
+    model: 'DeepSeek'
+  };
+
+  // ── Native DeepSeek adapter ─────────────────────────────────────────
+  function isShown(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.closest && el.closest(`#${HOST_ID}`)) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function txtOf(el) {
+    return norm(el && (el.innerText || el.textContent || '')).replace(/\s+/g, ' ').trim();
+  }
+
+  function deepseekToggles() {
+    const toggles = Array.from(document.querySelectorAll('.ds-toggle-button')).filter(isShown);
+    const think = toggles.find((el) => /深度思考|DeepThink|Deep Think/i.test(txtOf(el))) || null;
+    const search = toggles.find((el) => /智能搜索|联网搜索|Search/i.test(txtOf(el))) || null;
+    return {
+      think,
+      search,
+      thinkOn: !!(think && think.classList.contains('ds-toggle-button--selected')),
+      searchOn: !!(search && search.classList.contains('ds-toggle-button--selected'))
+    };
+  }
+
+  function deepseekPrimaryButton() {
+    const buttons = Array.from(
+      document.querySelectorAll('[role="button"].ds-button.ds-button--primary.ds-button--circle')
+    ).filter(isShown);
+    return buttons.length ? buttons[buttons.length - 1] : null;
+  }
+
+  // The composer's primary circle is a send arrow while idle and becomes the
+  // stop control while an answer is streaming. Detection is icon based because
+  // DeepSeek's div-buttons have no accessible labels.
+  function isSendIcon(button) {
+    if (!button) return false;
+    const icon = button.querySelector('.ds-button__icon');
+    return /M8\.3125/.test(icon ? icon.innerHTML : '');
+  }
+
+  function deepseekBusy() {
+    const button = deepseekPrimaryButton();
+    if (!button) return false;
+    if (button.classList.contains('ds-button--disabled') || button.getAttribute('aria-disabled') === 'true') return false;
+    return !isSendIcon(button);
+  }
+
+  function sessionIdFromPage() {
+    const match = location.pathname.match(/\/a\/chat\/s\/([\w-]+)/);
+    if (match) return match[1];
+    const preview = window.__HERMES_TUI_PREVIEW__;
+    return preview && preview.sessionId ? String(preview.sessionId) : '';
+  }
+
+  function nativeTitle() {
+    const raw = norm(document.title).trim();
+    if (!raw || /^DeepSeek$/i.test(raw) || /探索未至之境/.test(raw)) return '';
+    return raw.replace(/\s*-\s*DeepSeek\s*$/i, '').trim();
+  }
+
+  function shouldSkipNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.tagName;
+    if (['SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT', 'TEMPLATE', 'BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'IMG', 'VIDEO', 'AUDIO'].includes(tag)) return true;
+    if (el.getAttribute && el.getAttribute('role') === 'button') return true;
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return true;
+    if (el.classList && (el.classList.contains('sr-only') || el.classList.contains('print:group-data-[print-formatting]/conversation-print:sr-only'))) return true;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return true;
+    // `display: contents` elements have no client rects themselves yet their
+    // children are visible (some markdown wrappers use display: contents).
+    if (style.display !== 'contents' && el.getClientRects().length === 0) return true;
+    return false;
+  }
+
+  // Convert the rendered assistant DOM into a small Markdown string. The
+  // renderer below understands headings, lists, emphasis, links, inline code
+  // and fenced code blocks.
+  function domToMarkdown(root) {
+    const text = (node, inList) => {
+      if (!node) return '';
+      if (node.nodeType === 3) return norm(node.nodeValue);
+      if (node.nodeType !== 1) return '';
+      const el = node;
+      if (shouldSkipNode(el)) return '';
+      const tag = el.tagName;
+      if (tag === 'BR') return '\n';
+      if (el.matches && el.matches('.katex')) {
+        const annotation = el.querySelector('annotation[encoding="application/x-tex"], annotation');
+        const tex = annotation ? txtOf(annotation) : '';
+        if (tex) {
+          const display = !!(el.closest && el.closest('.katex-display'));
+          const token = encodeMathToken(tex, display);
+          return display ? '\n' + token + '\n\n' : token;
+        }
+      }
+      if (el.matches && el.matches('.md-code-block')) {
+        const pre = el.querySelector('pre');
+        const code = norm(pre ? (pre.innerText || pre.textContent || '') : (el.innerText || el.textContent || '')).replace(/\n$/, '');
+        const label = el.querySelector('.d813de27, .md-code-block-banner span');
+        const lang = label ? txtOf(label) : '';
+        return '\n```' + lang + '\n' + code + '\n```\n\n';
+      }
+      if (tag === 'PRE') {
+        const code = norm(el.innerText || el.textContent || '').replace(/\n$/, '');
+        const codeEl = el.querySelector('code');
+        const klass = codeEl ? codeEl.className : el.className;
+        const m = String(klass || '').match(/language-([\w+-]+)/);
+        const lang = m ? m[1] : (el.getAttribute('data-language') || '');
+        return '\n```' + lang + '\n' + code + '\n```\n';
+      }
+      if (tag === 'CODE' && !el.closest('pre')) return '`' + (el.textContent || '') + '`';
+      if (tag === 'STRONG' || tag === 'B') return '**' + textChildren(el, inList) + '**';
+      if (tag === 'EM' || tag === 'I') return '*' + textChildren(el, inList) + '*';
+      if (tag === 'DEL' || tag === 'S') return '~~' + textChildren(el, inList) + '~~';
+      if (tag === 'A') {
+        const body = textChildren(el, inList);
+        const href = el.getAttribute('href') || '';
+        return /^https?:\/\//i.test(href) ? `[${body}](${href})` : body;
+      }
+      if (/^H[1-6]$/.test(tag)) return '\n' + '#'.repeat(Number(tag[1])) + ' ' + textChildren(el, inList) + '\n\n';
+      if (tag === 'P') return textChildren(el, inList) + '\n\n';
+      if (tag === 'UL' || tag === 'OL') {
+        return '\n' + listMarkdown(el, 0).join('\n') + '\n\n';
+      }
+      if (tag === 'BLOCKQUOTE') {
+        const inner = textChildren(el, inList);
+        const lines = inner.split('\n').map((line) => line.replace(/[ \t]+$/g, '')).filter((line) => line.trim());
+        if (!lines.length) return '';
+        return '\n' + lines.map((line) => '> ' + line.trim()).join('\n') + '\n\n';
+      }
+      if (tag === 'HR') return '\n---\n\n';
+      if (tag === 'TABLE') {
+        const rows = Array.from(el.querySelectorAll('tr')).map((tr) => {
+          const cells = Array.from(tr.children)
+            .filter((cell) => cell.tagName === 'TH' || cell.tagName === 'TD')
+            .map((cell) => norm(textChildren(cell, false)).replace(/\s+/g, ' ').trim().replace(/\|/g, '¦'));
+          return cells;
+        }).filter((row) => row.length);
+        if (!rows.length) return '';
+        const width = Math.max(...rows.map((row) => row.length));
+        const normalized = rows.map((row) => {
+          const copy = row.slice();
+          while (copy.length < width) copy.push('');
+          return copy.slice(0, width);
+        });
+        const first = '| ' + normalized[0].join(' | ') + ' |';
+        const sep = '| ' + normalized[0].map(() => '---').join(' | ') + ' |';
+        const body = normalized.slice(1).map((row) => '| ' + row.join(' | ') + ' |');
+        return '\n' + [first, sep, ...body].join('\n') + '\n\n';
+      }
+      if (tag === 'LI') return '\n- ' + textChildren(el, inList) + '\n';
+      return textChildren(el, inList);
+    };
+    const listMarkdown = (listEl, depth) => {
+      const lines = [];
+      const ordered = listEl.tagName === 'OL';
+      let index = 0;
+      for (const li of Array.from(listEl.children).filter((child) => child.tagName === 'LI')) {
+        index++;
+        const parts = [];
+        for (const child of li.childNodes) {
+          if (child.nodeType === 1 && (child.tagName === 'UL' || child.tagName === 'OL')) continue;
+          parts.push(text(child, true));
+        }
+        const own = norm(parts.join('')).replace(/\s+/g, ' ').trim();
+        lines.push('  '.repeat(depth) + (ordered ? `${index}.` : '-') + ' ' + own);
+        for (const sub of Array.from(li.children).filter((child) => child.tagName === 'UL' || child.tagName === 'OL')) {
+          lines.push(...listMarkdown(sub, depth + 1));
+        }
+      }
+      return lines;
+    };
+    const textChildren = (node, inList) => Array.from(node.childNodes || []).map((child) => text(child, inList)).join('');
+    const value = text(root, false);
+    return norm(value).replace(/\n{4,}/g, '\n\n\n').replace(/[ \t]+\n/g, '\n').trim();
+  }
+
+  const inlineFormat = (raw) => {
+    const { text, math } = splitMathTokens(raw);
+    let html = esc(text)
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+      .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    if (math.length) {
+      html = html.replace(/\uE000(\d+)\uE001/g, (match, index) => {
+        const item = math[Number(index)];
+        return item ? renderMathHtml(item.tex, item.mode === 'D') : '';
+      });
+    }
+    return html;
+  };
+
+  function codeBlockHtml(code, lang) {
+    const clean = norm(code).replace(/\n$/, '');
+    const lines = clean ? clean.split('\n').length : 0;
+    return `<div class="ht-code"><div class="ht-code-head"><span>${esc(lang || 'text')}</span><span>${lines} ${lines === 1 ? 'line' : 'lines'}</span></div><pre><code>${esc(clean)}</code></pre></div>`;
+  }
+
+  function markdownTextHtml(md) {
+    const lines = norm(md).split('\n');
+    let html = '';
+    let paragraph = [];
+    let listItems = [];
+    let tableRows = [];
+    let quoteLines = [];
+
+    const flushParagraph = () => {
+      if (!paragraph.length) return;
+      html += `<p>${paragraph.map((line) => inlineFormat(line)).join('<br>')}</p>`;
+      paragraph = [];
+    };
+    const flushList = () => {
+      if (!listItems.length) return;
+      html += '<div class="ht-list">' + listItems.map((item) =>
+        `<div class="ht-list-item" style="--ht-depth:${item.depth}">` +
+          `<span class="ht-list-marker">${esc(item.marker)}</span>` +
+          `<span class="ht-list-text">${inlineFormat(item.text)}</span>` +
+        `</div>`
+      ).join('') + '</div>';
+      listItems = [];
+    };
+    const flushTable = () => {
+      if (!tableRows.length) return;
+      const width = tableRows[0].length;
+      const rows = tableRows.map((row) => {
+        const copy = row.slice();
+        while (copy.length < width) copy.push('');
+        return copy.slice(0, width);
+      });
+      html += '<div class="ht-table-wrap"><table class="ht-table"><thead><tr>' +
+        rows[0].map((cell) => `<th>${inlineFormat(cell)}</th>`).join('') +
+        '</tr></thead>' +
+        (rows.length > 1
+          ? '<tbody>' + rows.slice(1).map((row) => '<tr>' + row.map((cell) => `<td>${inlineFormat(cell)}</td>`).join('') + '</tr>').join('') + '</tbody>'
+          : '') +
+        '</table></div>';
+      tableRows = [];
+    };
+    const flushQuote = () => {
+      if (!quoteLines.length) return;
+      html += `<blockquote>${quoteLines.map((line) => inlineFormat(line)).join('<br>')}</blockquote>`;
+      quoteLines = [];
+    };
+    const parseTableRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+    const isTableLine = (line) => /^\|.*\|$/.test(line.trim());
+    const isSeparatorRow = (cells) => cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+
+    for (const raw of lines) {
+      const trailing = raw.replace(/\s+$/g, '');
+      const leading = (trailing.match(/^\s*/) || [''])[0].length;
+      const line = trailing.trim();
+
+      if (!line) {
+        flushParagraph(); flushList(); flushTable(); flushQuote();
+        continue;
+      }
+
+      if (isTableLine(line)) {
+        flushParagraph(); flushList(); flushQuote();
+        const cells = parseTableRow(line);
+        if (!isSeparatorRow(cells)) tableRows.push(cells);
+        continue;
+      }
+      if (tableRows.length) flushTable();
+
+      if (/^⟦math:D:[A-Za-z0-9+/=]+⟧$/.test(line)) {
+        flushParagraph(); flushList(); flushQuote();
+        html += `<div class="ht-math-display">${inlineFormat(line)}</div>`;
+        continue;
+      }
+
+      if (line.startsWith('> ')) {
+        flushParagraph(); flushList();
+        quoteLines.push(line.slice(2));
+        continue;
+      }
+      if (quoteLines.length) flushQuote();
+
+      const heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) {
+        flushParagraph(); flushList();
+        const level = Math.min(6, heading[1].length);
+        html += `<h${level}>${inlineFormat(heading[2])}</h${level}>`;
+        continue;
+      }
+
+      const bullet = line.match(/^[-*•]\s+(.*)$/);
+      const numbered = line.match(/^(\d+)[.)]\s+(.*)$/);
+      if (bullet || numbered) {
+        flushParagraph();
+        const depth = Math.min(6, Math.floor(leading / 2));
+        let text = bullet ? bullet[1] : numbered[2];
+        let marker = numbered ? `${numbered[1]}.` : '•';
+        const task = text.match(/^([☑☐□✓✔])\s*(.*)$/);
+        if (task) {
+          marker = task[1];
+          text = task[2];
+        }
+        listItems.push({ depth, marker, text });
+        continue;
+      }
+      if (listItems.length) flushList();
+
+      if (/^---+$/.test(line)) {
+        flushParagraph();
+        html += '<hr>';
+        continue;
+      }
+      paragraph.push(line);
+    }
+    flushParagraph(); flushList(); flushTable(); flushQuote();
+    return html;
+  }
+
+  function renderMarkdown(md) {
+    const value = norm(md);
+    if (!value) return '';
+    const chunks = value.split('```');
+    let html = '';
+    for (let i = 0; i < chunks.length; i++) {
+      if (i % 2 === 0) {
+        html += markdownTextHtml(chunks[i]);
+      } else {
+        const raw = chunks[i];
+        const nl = raw.indexOf('\n');
+        const lang = (nl >= 0 ? raw.slice(0, nl) : '').trim();
+        const code = nl >= 0 ? raw.slice(nl + 1) : raw;
+        html += codeBlockHtml(code, lang);
+      }
+    }
+    return html;
+  }
+
+  function nativeBusy() {
+    return deepseekBusy();
+  }
+
+  function collectNativeMessages() {
+    const out = [];
+    const nodes = Array.from(document.querySelectorAll('.ds-message')).filter(isShown);
+    for (const node of nodes) {
+      const assistant = node.querySelector('.ds-markdown.ds-assistant-message-main-content') || node.querySelector('.ds-markdown');
+      if (assistant) {
+        let md = domToMarkdown(assistant);
+        if (!md) md = norm(assistant.innerText || assistant.textContent || '').trim();
+        const thinkEl = node.querySelector('.ds-think-content');
+        let thinking = '';
+        if (thinkEl) {
+          thinking = domToMarkdown(thinkEl);
+          if (!thinking) thinking = norm(thinkEl.innerText || thinkEl.textContent || '').trim();
+        }
+        if (md.trim() || thinking.trim()) out.push({ role: 'assistant', content: md, plain: md, thinking });
+        continue;
+      }
+      const user = node.querySelector('.fbb737a4');
+      const userAttachments = [];
+      for (const container of node.querySelectorAll('.eafda4ae')) {
+        const lines = norm(container.innerText || container.textContent || '').split('\n').map((line) => line.trim()).filter(Boolean);
+        for (let i = 0; i < lines.length; i += 2) {
+          if (lines[i]) userAttachments.push({ name: lines[i], meta: lines[i + 1] || '' });
+        }
+      }
+      const plain = user ? norm(user.innerText || user.textContent || '').trim() : '';
+      const contentLines = [];
+      for (const item of userAttachments) {
+        contentLines.push(`◇ file: ${item.name}${item.meta ? ` [${item.meta}]` : ''}`);
+      }
+      if (plain) contentLines.push(plain);
+      if (contentLines.length) out.push({ role: 'user', content: contentLines.join('\n'), plain, thinking: '' });
+    }
+    return out;
+  }
+
+  function currentSessionState() {
+    const title = nativeTitle();
+    let id = sessionIdFromPage();
+    if (id && id.length > 8) id = id.slice(0, 8);
+    return {
+      title,
+      sessionId: id || 'new',
+      cwd: `~/deepseek/${id || 'new'}`
+    };
+  }
+
+  function nativeSessions() {
+    const result = [];
+    const seen = new Set();
+    for (const a of document.querySelectorAll('a[href]')) {
+      const href = a.getAttribute('href') || '';
+      if (!/^(\/a\/chat\/s\/|https:\/\/chat\.deepseek\.com\/a\/chat\/s\/)/.test(href)) continue;
+      const title = norm(a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!title) continue;
+      const absolute = new URL(href, location.href).href;
+      if (seen.has(absolute)) continue;
+      seen.add(absolute);
+      result.push({ href: absolute, title });
+    }
+    return result;
+  }
+
+  function composerCandidates() {
+    const textareas = Array.from(document.querySelectorAll('textarea'));
+    const editables = Array.from(document.querySelectorAll('[contenteditable="true"]'))
+      .filter((el) => !(el.tagName === 'TEXTAREA' || el.tagName === 'INPUT'));
+    return textareas.concat(editables).sort((a, b) => Number(isShown(b)) - Number(isShown(a)));
+  }
+
+  function findComposer() {
+    return composerCandidates()[0] || null;
+  }
+
+  function composerArea() {
+    const ta = findComposer();
+    if (!ta) return null;
+    let node = ta.parentElement;
+    let fallback = null;
+    while (node && node !== document.body) {
+      const hasControls = node.querySelector && node.querySelector('.ds-toggle-button') && node.querySelector('[role="button"].ds-button.ds-button--primary.ds-button--circle');
+      if (hasControls) {
+        if (node.querySelector('.ds-animated-size-item')) return node;
+        if (!fallback) fallback = node;
+      }
+      node = node.parentElement;
+    }
+    return fallback;
+  }
+
+  function pendingAttachments() {
+    const area = composerArea();
+    if (!area) return [];
+    return Array.from(area.querySelectorAll('.ds-animated-size-item'))
+      .filter(isShown)
+      .map((el) => {
+        const raw = norm(el.innerText || el.textContent || '').trim();
+        const lines = raw ? raw.split('\n').map((line) => line.trim()).filter(Boolean) : [];
+        return { name: lines[0] || 'attached file', meta: lines.slice(1).join(' ') };
+      })
+      .filter((item) => item.name);
+  }
+
+  function openAttachPicker() {
+    if (window.__HERMES_TUI_PREVIEW__) {
+      addLocal('file picker is not simulated in the preview', 'warn');
+      return;
+    }
+    const input = document.querySelector('input[type="file"]');
+    if (!input) {
+      addLocal('native file input not found', 'error');
+      return;
+    }
+    try {
+      input.click();
+    } catch (err) {
+      addLocal('could not open the native file picker', 'error');
+    }
+  }
+
+  function detachAllFiles() {
+    const area = composerArea();
+    if (!area) {
+      addLocal('no composer attachments to clear', 'warn');
+      return;
+    }
+    const items = Array.from(area.querySelectorAll('.ds-animated-size-item')).filter(isShown);
+    if (!items.length) {
+      addLocal('no files are attached', 'warn');
+      return;
+    }
+    let clicked = 0;
+    for (const item of items) {
+      const buttons = Array.from(item.querySelectorAll('[tabindex="0"], [role="button"], button'))
+        .filter((el) => el !== item && !(el.innerText || '').trim());
+      const remove = buttons.find((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.width < 30 && rect.height < 30;
+      });
+      if (remove) {
+        remove.click();
+        clicked++;
+      }
+    }
+    window.setTimeout(() => refresh(true), 350);
+    if (!clicked) addLocal('native file remove control not found', 'warn');
+  }
+
+  function renderAttachments() {
+    if (!state.attachmentsEl) return;
+    const signature = JSON.stringify(state.attachments.map((item) => [item.name, item.meta]));
+    if (signature === state.attachmentsSig) return;
+    state.attachmentsSig = signature;
+    if (!state.attachments.length) {
+      state.attachmentsEl.hidden = true;
+      state.attachmentsEl.innerHTML = '';
+      return;
+    }
+    state.attachmentsEl.hidden = false;
+    state.attachmentsEl.innerHTML = state.attachments.map((item) =>
+      `<span class="ht-attach"><span class="diamond">◇</span> file: <span class="name">${esc(item.name)}</span>` +
+      (item.meta ? ` <span class="meta">[${esc(item.meta)}]</span>` : '') +
+      `</span>`
+    ).join('');
+  }
+
+  async function sendAttachmentsOnly() {
+    const pm = findComposer();
+    if (!pm) {
+      addLocal('not sent: native DeepSeek composer not found', 'error');
+      return false;
+    }
+    if (!pendingAttachments().length) {
+      addLocal('not sent: no files are attached', 'warn');
+      return false;
+    }
+    const button = findSendButton();
+    if (!button) {
+      addLocal('send is not available with these attachments', 'error');
+      return false;
+    }
+    button.click();
+    window.setTimeout(() => {
+      if (!document.contains(pm)) return;
+      if (pendingAttachments().length && !findStopButton()) {
+        const retry = findSendButton();
+        if (retry) retry.click();
+        else addLocal('send not confirmed by DeepSeek', 'warn');
+      }
+    }, 1700);
+    return true;
+  }
+
+  function findSendButton() {
+    const button = deepseekPrimaryButton();
+    if (!button) return null;
+    if (button.classList.contains('ds-button--disabled') || button.getAttribute('aria-disabled') === 'true') return null;
+    return isSendIcon(button) ? button : null;
+  }
+
+  function findStopButton() {
+    return deepseekBusy() ? deepseekPrimaryButton() : null;
+  }
+
+  function injectInto(el, text) {
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      el.focus();
+      el.select();
+      let ok = false;
+      try { ok = document.execCommand('insertText', false, text); } catch (_) {}
+      if (!ok || el.value !== text) {
+        const proto = el.tagName === 'INPUT' ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc && desc.set) desc.set.call(el, text); else el.value = text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return el.value === text;
+    }
+    el.focus();
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch (_) {}
+    if (!ok) return false;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return !el.textContent || squash(el.textContent).includes(squash(text));
+  }
+
+  async function waitForSendButton() {
+    const start = Date.now();
+    for (;;) {
+      const button = findSendButton();
+      if (button) return button;
+      if (Date.now() - start > 5000) return null;
+      await wait(30);
+    }
+  }
+
+  function legacyEnter(el) {
+    ['keydown', 'keypress', 'keyup'].forEach((type) => {
+      el.dispatchEvent(new KeyboardEvent(type, {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+        bubbles: true, cancelable: true, composed: true
+      }));
+    });
+  }
+
+  async function sendToNative(text) {
+    const pm = findComposer();
+    if (!pm) {
+      addLocal('not sent: native DeepSeek composer not found', 'error');
+      return false;
+    }
+    if (!injectInto(pm, text)) {
+      addLocal('not sent: the native composer rejected the text', 'error');
+      return false;
+    }
+    const button = await waitForSendButton(pm);
+    if (button) button.click();
+    else legacyEnter(pm);
+
+    const sent = button ? 'button' : 'enter';
+    setImmediateCheck(text, pm, sent);
+    return true;
+  }
+
+  function setImmediateCheck(text, pm, how) {
+    setTimeout(() => {
+      if (!document.contains(pm)) return;
+      const stillHolding = pm.tagName === 'TEXTAREA' || pm.tagName === 'INPUT'
+        ? squash(pm.value) === squash(text)
+        : squash(pm.textContent).includes(squash(text));
+      const stop = findStopButton();
+      if (stillHolding && !stop) {
+        const button = findSendButton();
+        if (button) {
+          button.click();
+          return;
+        }
+      }
+      if (how === 'button' && stillHolding) addLocal('send not confirmed by DeepSeek', 'warn');
+    }, 1700);
+  }
+
+  function focusComposer() {
+    if (!state.enabled || !state.inputEl) return;
+    try { state.inputEl.focus({ preventScroll: true }); } catch (_) { state.inputEl.focus(); }
+  }
+
+  // ── UI building ──────────────────────────────────────────────────────
+  const CSS = `
+    :host { all: initial; }
+    *, *::before, *::after { box-sizing: border-box; }
+    .ht-app {
+      --bg: ${C.bg}; --surface: ${C.surface}; --active: ${C.activeRow}; --selection: ${C.selection};
+      --primary: ${C.primary}; --accent: ${C.accent}; --border: ${C.border}; --text: ${C.text};
+      --prompt: ${C.prompt}; --label: ${C.label}; --muted: ${C.muted}; --status: ${C.status};
+      --good: ${C.statusGood}; --warn: ${C.statusWarn}; --bad: ${C.statusBad}; --critical: ${C.statusCritical};
+      --error: ${C.error}; --ok: ${C.ok}; --fade: ${C.listFade}; --blue: ${C.shellDollar};
+      position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;
+      background: var(--bg); color: var(--text);
+      font-family: "JetBrains Mono", "JetBrains Mono NL", "Fira Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+      font-size: 14px; line-height: 1.42; letter-spacing: 0; text-rendering: geometricPrecision;
+      font-variant-ligatures: none; display: flex; flex-direction: column; overflow: hidden;
+      --glyph-font: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+    }
+    .ht-app button, .ht-app input, .ht-app textarea { font: inherit; }
+    .ht-app[hidden] { display: none; }
+    .ht-tabs { flex: 0 0 auto; display: flex; align-items: stretch; min-height: 30px; padding: 4px 26px 0; background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; white-space: nowrap; scrollbar-width: none; }
+    .ht-tabs::-webkit-scrollbar { display: none; }
+    .ht-tab { display: inline-flex; align-items: center; padding: 3px 1.2ch 4px; color: var(--label); border-bottom: 2px solid transparent; cursor: pointer; user-select: none; flex: 0 0 auto; }
+    .ht-tab:hover { color: var(--primary); }
+    .ht-tab.active { color: var(--primary); background: var(--active); border-bottom-color: var(--accent); font-weight: 700; }
+    .ht-tab-num { color: var(--muted); margin-right: 0.8ch; }
+    .ht-tab.active .ht-tab-num { color: var(--text); opacity: 0.85; }
+    .ht-tab-title { max-width: 25ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-tab-x { margin-left: 1ch; color: var(--muted); }
+    .ht-tab-x:hover { color: var(--critical); }
+    .ht-tab-add { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 1.2ch 4px; color: var(--accent); cursor: pointer; user-select: none; }
+    .ht-tab-add:hover { background: var(--active); }
+    .ht-tab-empty { display: inline-flex; align-items: center; padding: 3px 1.2ch 4px; color: var(--muted); flex: 0 0 auto; }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px 26px 6px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior: contain; }
+    .ht-scroll::-webkit-scrollbar { width: 8px; }
+    .ht-scroll::-webkit-scrollbar-thumb { background: var(--border); border: 2px solid var(--bg); border-radius: 0; }
+    .ht-scroll::-webkit-scrollbar-track { background: transparent; }
+    .ht-stream { min-width: 0; width: 100%; }
+    .ht-banner { margin: 0 0 10px; }
+    .ht-logo { margin: 0; white-space: pre; overflow: hidden; font-family: inherit; font-size: clamp(7px, 0.98vw, 14px); line-height: 1.06; font-weight: 400; }
+    .ht-tagline { color: var(--muted); margin: 5px 0 0; white-space: pre-wrap; }
+    .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 8px; }
+    .ht-compact span { color: var(--muted); font-weight: 400; }
+    .ht-panel { border: 1px solid var(--border); border-radius: 7px; padding: 15px 20px 13px; margin: 11px 0 18px; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 3ch; align-items: start; }
+    .ht-hero { min-width: 0; }
+    .ht-caduceus { margin: 0; white-space: pre; font-family: inherit; font-size: 1em; line-height: 1.06; overflow: hidden; }
+    .ht-hero-model { margin-top: 0.55em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-hero-model .muted, .ht-muted { color: var(--muted); }
+    .ht-hero-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-session { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-info { min-width: 0; padding-top: 2px; }
+    .ht-panel-title { text-align: center; font-weight: 700; color: var(--primary); margin: 0 0 0.85ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ht-panel-title .muted { color: var(--muted); font-weight: 400; }
+    details.ht-acc { margin: 0 0 8px; }
+    details.ht-acc > summary { list-style: none; display: flex; align-items: baseline; gap: 1ch; cursor: pointer; color: var(--accent); font-weight: 700; outline: none; user-select: none; }
+    details.ht-acc > summary::-webkit-details-marker { display: none; }
+    details.ht-acc > summary::before { content: '▸'; color: var(--accent); font-weight: 400; }
+    details.ht-acc[open] > summary::before { content: '▾'; }
+    details.ht-acc > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+    .ht-acc-count, .ht-acc-suffix { color: var(--muted); font-weight: 400; }
+    .ht-acc-body { padding: 2px 0 0; }
+    .ht-tool-row { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ht-tool-row .k { color: var(--label); }
+    .ht-tool-row .v { color: var(--fade); }
+    .ht-panel-summary { margin-top: 3px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ht-panel-summary .muted { color: var(--muted); }
+    .ht-messages { min-width: 0; }
+    .ht-msg { display: grid; grid-template-columns: 2ch 1fr; column-gap: 1ch; align-items: start; margin: 0 0 9px; }
+    .ht-glyph { font-family: var(--glyph-font); font-weight: 700; color: var(--label); user-select: none; white-space: pre; }
+    .ht-msg.user .ht-body { color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-msg.assistant .ht-glyph { color: var(--accent); font-weight: 400; }
+    .ht-msg.assistant .ht-body { color: var(--text); min-width: 0; }
+    .ht-msg.system .ht-glyph { color: var(--muted); font-weight: 400; }
+    .ht-msg.system .ht-body { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-msg.system.error .ht-body { color: var(--critical); }
+    .ht-msg.system.warn .ht-body { color: var(--warn); }
+    .ht-msg.system.ok .ht-body { color: var(--good); }
+    .ht-turn-divider { color: var(--border); white-space: pre; margin: -2px 0 8px; user-select: none; }
+    .ht-body p { margin: 0 0 0.65em; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-body p:last-child { margin-bottom: 0; }
+    .ht-body ul, .ht-body ol { margin: 0.15em 0 0.75em; padding-left: 2.2ch; list-style: none; }
+    .ht-body li { margin: 0 0 0.16em; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-body ul > li::before { content: '• '; color: var(--accent); margin-left: -2.2ch; }
+    .ht-body ol { counter-reset: hitem; }
+    .ht-body ol > li { counter-increment: hitem; }
+    .ht-body ol > li::before { content: counter(hitem) '. '; color: var(--accent); margin-left: -2.2ch; }
+    .ht-body h1, .ht-body h2, .ht-body h3, .ht-body h4, .ht-body h5, .ht-body h6 { margin: 0.1em 0 0.4em; font-size: 1em; font-weight: 700; color: var(--accent); line-height: 1.3; }
+    .ht-body strong { color: var(--text); font-weight: 700; }
+    .ht-body em { color: var(--fade); font-style: italic; }
+    .ht-body code { color: var(--accent); background: var(--surface); padding: 0 0.3ch; border-radius: 2px; }
+    .ht-body del { color: var(--muted); text-decoration: line-through; }
+    .ht-math-display { margin: 0.35em 0 0.8em; overflow-x: auto; overflow-y: hidden; }
+    .ht-math-display .katex-display { margin: 0; }
+    .ht-math-fallback { color: var(--accent); }
+    .ht-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+    .ht-body blockquote { margin: 0.2em 0 0.7em; padding-left: 1.2ch; border-left: 2px solid var(--border); color: var(--muted); white-space: pre-wrap; }
+    .ht-body hr { border: 0; border-top: 1px solid var(--border); margin: 0.5em 0; }
+    .ht-list { margin: 0.15em 0 0.75em; }
+    .ht-list-item { display: flex; align-items: baseline; padding-left: calc(var(--ht-depth, 0) * 2ch); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-list-marker { flex: 0 0 2.2ch; color: var(--accent); white-space: pre; }
+    .ht-list-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ht-table-wrap { margin: 0.2em 0 0.8em; overflow-x: auto; }
+    .ht-table { border-collapse: collapse; border: 0; width: auto; }
+    .ht-table th { color: var(--accent); font-weight: 700; text-align: left; padding: 0 2ch 0 0; border-bottom: 1px solid var(--muted); white-space: nowrap; }
+    .ht-table td { color: var(--text); padding: 0 2ch 0 0; vertical-align: top; }
+    .ht-think { margin: 0 0 0.75em; }
+    .ht-think > summary { list-style: none; display: flex; align-items: baseline; gap: 1ch; color: var(--accent); cursor: pointer; font-weight: 700; outline: none; user-select: none; }
+    .ht-think > summary::-webkit-details-marker { display: none; }
+    .ht-think > summary::before { content: '▸'; color: var(--accent); font-weight: 400; }
+    .ht-think[open] > summary::before { content: '▾'; }
+    .ht-think-meta { color: var(--muted); font-weight: 400; font-size: 0.92em; }
+    .ht-think-body { margin: 0.25em 0 0; padding-left: 2.2ch; border-left: 1px solid var(--border); color: var(--muted); font-size: 0.94em; }
+    .ht-think-body .ht-code { margin: 0.3em 0 0.5em; }
+    .ht-code { border: 1px solid var(--border); background: var(--surface); margin: 0.4em 0 0.8em; min-width: 0; }
+    .ht-code-head { display: flex; justify-content: space-between; gap: 2ch; padding: 3px 8px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 0.9em; }
+    .ht-code pre { margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre; tab-size: 2; color: var(--text); font-family: inherit; }
+    .ht-code code { background: transparent; padding: 0; color: var(--text); }
+    .ht-footer { position: relative; flex: 0 0 auto; padding: 2px 26px 14px; background: var(--bg); }
+    .ht-attachments { display: flex; flex-wrap: wrap; gap: 0.3em 2ch; margin: 0 0 3px; color: var(--muted); white-space: pre-wrap; font-size: 0.94em; }
+    .ht-attachments[hidden] { display: none; }
+    .ht-attach { color: var(--muted); }
+    .ht-attach .diamond { color: var(--accent); }
+    .ht-attach .name { color: var(--text); }
+    .ht-status { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; overflow: hidden; padding-top: 3px; }
+    .ht-rule { color: var(--border); }
+    .ht-status .ht-spacer { flex: 1 1 auto; min-width: 2ch; }
+    .ht-status .ht-right { color: var(--label); overflow: hidden; text-overflow: ellipsis; max-width: 48%; }
+    .ht-status .ht-right.title { color: var(--accent); font-weight: 700; }
+    .ht-status .ht-status-text { color: var(--good); }
+    .ht-status .ht-status-text.busy { color: var(--warn); }
+    .ht-composer { display: flex; align-items: flex-start; gap: 1ch; min-height: 1.45em; margin-top: 2px; }
+    .ht-prompt { font-family: var(--glyph-font); color: var(--prompt); font-weight: 700; white-space: pre; flex: 0 0 auto; user-select: none; }
+    #ht-input { flex: 1 1 auto; min-width: 0; width: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 0; background: transparent; color: var(--text); caret-color: var(--accent); line-height: 1.42; min-height: 1.42em; max-height: 30vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+    #ht-input::placeholder { color: var(--muted); opacity: 0.9; }
+    #ht-input::selection { background: var(--selection); color: var(--text); }
+    .ht-suggest { position: absolute; left: 26px; right: 26px; bottom: 100%; margin-bottom: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 4px 0; max-height: 42vh; overflow: auto; z-index: 3; }
+    .ht-suggest[hidden] { display: none; }
+    .ht-suggest-row { display: grid; grid-template-columns: 2ch 11ch minmax(0, 1fr); gap: 1ch; padding: 3px 10px; cursor: pointer; align-items: baseline; }
+    .ht-suggest-row.selected { background: var(--active); }
+    .ht-suggest-row .marker, .ht-row .marker { font-family: var(--glyph-font); }
+    .ht-suggest-row .cmd { color: var(--label); }
+    .ht-suggest-row.selected .cmd { color: var(--primary); font-weight: 700; }
+    .ht-suggest-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-overlays { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+    .ht-overlay { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 7vh 24px 24px; background: rgba(16, 16, 20, 0.72); pointer-events: auto; }
+    .ht-modal { width: min(880px, 94vw); max-height: 82vh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+    .ht-modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 2ch; padding: 10px 14px 8px; border-bottom: 1px solid var(--border); color: var(--primary); font-weight: 700; }
+    .ht-modal-head .hint { color: var(--muted); font-weight: 400; font-size: 0.92em; }
+    .ht-modal-input { width: 100%; border: 0; border-bottom: 1px solid var(--border); outline: 0; padding: 9px 14px; background: var(--surface); color: var(--text); caret-color: var(--accent); }
+    .ht-modal-input::placeholder { color: var(--muted); opacity: 0.85; }
+    .ht-list { flex: 1 1 auto; overflow-y: auto; padding: 5px 0; min-height: 48px; }
+    .ht-row { display: grid; grid-template-columns: 2ch minmax(11ch, 16ch) minmax(0, 1fr); gap: 1ch; align-items: baseline; padding: 4px 14px; cursor: pointer; }
+    .ht-row.selected { background: var(--active); }
+    .ht-row .marker { color: var(--accent); }
+    .ht-row .label { color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ht-row.selected .label { color: var(--primary); font-weight: 700; }
+    .ht-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-row.sessions { grid-template-columns: 2ch minmax(0, 1fr) auto; }
+    .ht-row.sessions .label { color: var(--text); }
+    .ht-row.sessions .meta { white-space: nowrap; }
+    .ht-modal-empty { padding: 18px 14px; color: var(--muted); }
+    .ht-modal-foot { border-top: 1px solid var(--border); padding: 7px 14px; color: var(--muted); font-size: 0.92em; display: flex; justify-content: space-between; gap: 2ch; }
+    .ht-help { margin: 0; padding: 12px 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: 1.5; }
+    .ht-help .h { color: var(--primary); font-weight: 700; }
+    .ht-help .m { color: var(--muted); }
+    .ht-help .a { color: var(--accent); }
+    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: "JetBrains Mono", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
+    .ht-return.show { display: inline-flex; }
+    @media (max-width: 920px) {
+      .ht-tabs { padding-left: 16px; padding-right: 16px; }
+      .ht-scroll { padding-left: 16px; padding-right: 16px; }
+      .ht-footer { padding-left: 16px; padding-right: 16px; }
+      .ht-panel { grid-template-columns: minmax(0, 1fr); }
+      .ht-hero { display: none; }
+      .ht-suggest { left: 16px; right: 16px; }
+    }
+    @media (max-width: 760px) {
+      .ht-app { font-size: 13.5px; }
+      .ht-metric-think, .ht-metric-search { display: none; }
+    }
+    @media (max-width: 600px) {
+      .ht-app { font-size: 13px; }
+      .ht-logo, .ht-tagline { display: none; }
+      .ht-compact { display: block; }
+      .ht-panel { padding: 12px; }
+      .ht-tabs { padding-left: 12px; padding-right: 12px; }
+      .ht-scroll { padding-left: 12px; padding-right: 12px; }
+      .ht-footer { padding-left: 12px; padding-right: 12px; }
+      .ht-tab-title { max-width: 16ch; }
+      .ht-status .ht-right, .ht-status .ht-rule-tail { display: none; }
+      .ht-suggest { left: 12px; right: 12px; }
+      .ht-overlay { padding: 4vh 12px 12px; }
+      .ht-modal { width: 100%; max-height: 90vh; }
+      .ht-modal-foot > span:last-child { display: none; }
+    }
+    @media (max-width: 520px) {
+      .ht-app { font-size: 12.5px; }
+      .ht-tabs { padding-left: 8px; padding-right: 8px; }
+      .ht-scroll { padding-left: 8px; padding-right: 8px; }
+      .ht-footer { padding-left: 8px; padding-right: 8px; }
+      .ht-tab { padding-left: 0.8ch; padding-right: 0.8ch; }
+      .ht-tab-title { max-width: 12ch; }
+      .ht-tab-add { padding-left: 0.8ch; padding-right: 0.8ch; }
+      .ht-status .ht-metric-model { display: none; }
+      .ht-panel { padding: 10px 12px; }
+      .ht-overlay { padding: 3vh 8px 8px; }
+      .ht-row { padding-left: 10px; padding-right: 10px; grid-template-columns: 1.5ch minmax(8ch, 12ch) minmax(0, 1fr); }
+      .ht-suggest-row { grid-template-columns: 1.5ch 9ch minmax(0, 1fr); }
+      .ht-modal-head { padding: 8px 10px 6px; }
+      .ht-modal-input { padding: 8px 10px; }
+      .ht-modal-foot { padding: 6px 10px; }
+      .ht-panel-title { white-space: normal; }
+    }
+    @media (max-width: 390px) {
+      .ht-app { font-size: 12px; }
+      .ht-metric-time { display: none; }
+      .ht-tab-title { max-width: 10ch; }
+      .ht-tabs { min-height: 28px; }
+      .ht-panel-summary { white-space: normal; }
+    }
+  `;
+
+  function buildStaticMarkup() {
+    const logo = htmlLines(LOGO_ART, LOGO_GRADIENT);
+    const caduceus = htmlLines(CADUCEUS_ART, CADUCEUS_GRADIENT);
+    const toolRows = [
+      ['transcript', 'read the active DeepSeek thread'],
+      ['composer', 'send through the native composer'],
+      ['sessions', 'switch between chats'],
+      ['tabs', 'persistent session strip (Alt+1..7)'],
+      ['attach', 'native picker; /detach clears pending files'],
+      ['think', 'toggle 深度思考 / DeepThink'],
+      ['search', 'toggle 智能搜索 / Smart Search'],
+      ['native', 'Alt+Shift+H original UI'],
+      ['stop', 'interrupt generation']
+    ].map(([k, v]) => `<div class="ht-tool-row"><span class="k">${esc(k)}: </span><span class="v">${esc(v)}</span></div>`).join('');
+    const skillRows = [
+      ['markdown', 'tables, nested lists, code'],
+      ['sync', 'live DOM polling + observer'],
+      ['bridge', 'native composer injection']
+    ].map(([k, v]) => `<div class="ht-tool-row"><span class="k">${esc(k)}: </span><span class="v">${esc(v)}</span></div>`).join('');
+    const systemText = 'Hermes TUI simulation for DeepSeek Chat. Reads the active conversation, writes through the native composer, mirrors the native DeepThink and Smart Search toggles, shows reasoning, and uses no separate API key.';
+    return `
+      <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open sessions"></div>
+      <div class="ht-scroll" id="ht-scroll" tabindex="-1">
+        <div class="ht-stream">
+          <div class="ht-banner">
+            <pre class="ht-logo" aria-label="HERMES-AGENT">${logo}</pre>
+            <div class="ht-tagline">☤ Nous Research · Messenger of the Digital Gods</div>
+            <div class="ht-compact">☤ HERMES-AGENT <span>· web harness</span></div>
+          </div>
+          <div class="ht-panel" id="ht-panel">
+            <div class="ht-hero">
+              <pre class="ht-caduceus" aria-hidden="true">${caduceus}</pre>
+              <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · deepseek.com</span></div>
+              <div class="ht-hero-path"><span id="ht-cwd">~/deepseek/new</span></div>
+              <div class="ht-session"><span>Session: </span><span id="ht-session-id">new</span></div>
+            </div>
+            <div class="ht-info">
+              <div class="ht-panel-title">Hermes Agent <span class="muted">v${VERSION} · web harness</span></div>
+              <details class="ht-acc" open>
+                <summary>Available Tools</summary>
+                <div class="ht-acc-body">${toolRows}</div>
+              </details>
+              <details class="ht-acc">
+                <summary>Available Skills <span class="ht-acc-count">(3)</span> <span class="ht-acc-suffix">in 1 category</span></summary>
+                <div class="ht-acc-body">${skillRows}</div>
+              </details>
+              <details class="ht-acc">
+                <summary>System Prompt <span class="ht-acc-count">— ${systemText.length.toLocaleString()} chars</span></summary>
+                <div class="ht-acc-body"><div class="ht-tool-row"><span class="v">${esc(systemText)}</span></div></div>
+              </details>
+              <div class="ht-panel-summary">9 tools · 3 skills · <span class="muted">/help for commands</span></div>
+            </div>
+          </div>
+          <div class="ht-messages" id="ht-messages" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="ht-footer">
+        <div class="ht-suggest" id="ht-suggest" hidden role="listbox" aria-label="Command suggestions"></div>
+        <div class="ht-attachments" id="ht-attachments" hidden></div>
+        <div class="ht-status" id="ht-status"></div>
+        <div class="ht-composer">
+          <span class="ht-prompt" aria-hidden="true">❯</span>
+          <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Hermes composer"></textarea>
+        </div>
+      </div>
+      <div class="ht-overlays" id="ht-overlays"></div>
+    `;
+  }
+
+  function build() {
+    if (state.built) return;
+    const host = document.createElement('div');
+    host.id = HOST_ID;
+    host.style.cssText = 'all: initial; position: fixed; inset: 0; pointer-events: none; z-index: 2147483647;';
+    const shadow = host.attachShadow({ mode: 'open' });
+    const style = document.createElement('style');
+    style.textContent = CSS + (KATEX_CSS ? '\n' + KATEX_CSS : '');
+    shadow.appendChild(style);
+
+    const app = document.createElement('div');
+    app.className = 'ht-app';
+    app.innerHTML = buildStaticMarkup();
+    shadow.appendChild(app);
+
+    const returnBtn = document.createElement('button');
+    returnBtn.type = 'button';
+    returnBtn.className = 'ht-return';
+    returnBtn.textContent = '☤ HERMES';
+    returnBtn.title = 'Open Hermes TUI (Alt+Shift+H)';
+    shadow.appendChild(returnBtn);
+
+    document.documentElement.appendChild(host);
+    const pageStyle = document.createElement('style');
+    pageStyle.id = 'hermes-tui-page-style';
+    pageStyle.textContent = 'html.hermes-tui-on, html.hermes-tui-on body { overflow: hidden !important; overscroll-behavior: none !important; }';
+    document.head.appendChild(pageStyle);
+
+    state.host = host;
+    state.shadow = shadow;
+    state.app = app;
+    state.returnBtn = returnBtn;
+    state.pageStyle = pageStyle;
+    state.scrollEl = app.querySelector('#ht-scroll');
+    state.tabsEl = app.querySelector('#ht-tabs');
+    state.attachmentsEl = app.querySelector('#ht-attachments');
+    state.messagesEl = app.querySelector('#ht-messages');
+    state.overlaysEl = app.querySelector('#ht-overlays');
+    state.suggestEl = app.querySelector('#ht-suggest');
+    state.inputEl = app.querySelector('#ht-input');
+    state.statusEl = app.querySelector('#ht-status');
+    state.panelEls.cwd = app.querySelector('#ht-cwd');
+    state.panelEls.session = app.querySelector('#ht-session-id');
+    state.panelEls.model = app.querySelector('#ht-model-name');
+    state.built = true;
+
+    state.inputEl.placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)];
+    state.inputEl.addEventListener('keydown', onComposerKeydown);
+    state.inputEl.addEventListener('input', onComposerInput);
+    state.inputEl.addEventListener('focus', () => hideSuggestions());
+    state.scrollEl.addEventListener('scroll', onScroll, { passive: true });
+    state.returnBtn.addEventListener('click', () => setEnabled(true));
+    state.tabsEl.addEventListener('mousedown', (event) => {
+      const target = event.target && event.target.closest ? event.target : null;
+      if (!target) return;
+      const add = target.closest('#ht-tab-add');
+      if (add) {
+        event.preventDefault();
+        openNewChat();
+        return;
+      }
+      const close = target.closest('[data-tab-close]');
+      if (close) {
+        event.preventDefault();
+        closeTab(Number(close.dataset.tabClose));
+        return;
+      }
+      const tab = target.closest('[data-tab-index]');
+      if (tab) {
+        event.preventDefault();
+        openTab(Number(tab.dataset.tabIndex));
+      }
+    });
+
+    state.suggestEl.addEventListener('mousedown', (event) => {
+      const row = event.target.closest('.ht-suggest-row');
+      if (!row) return;
+      event.preventDefault();
+      const index = Number(row.dataset.index);
+      state.suggestionIndex = index;
+      applySuggestion(index);
+    });
+
+    document.addEventListener('keydown', onGlobalKeydown, true);
+    window.addEventListener('resize', onViewportResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onViewportResize, { passive: true });
+    }
+
+    state.observer = new MutationObserver(() => {
+      if (!state.enabled || state.overlay) return;
+      if (state.syncTimer) return;
+      state.syncTimer = window.setTimeout(() => {
+        state.syncTimer = 0;
+        refresh();
+      }, 260);
+    });
+    state.observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+
+    state.refreshTimer = window.setInterval(() => {
+      if (!state.enabled || state.overlay) return;
+      refresh();
+    }, 900);
+
+    setEnabled(state.enabled, true);
+    renderStatus();
+    scheduleRefresh(0);
+  }
+
+  // ── Toggles ──────────────────────────────────────────────────────────
+  function setEnabled(enabled, silent) {
+    state.enabled = !!enabled;
+    try { localStorage.setItem(STORE_ENABLED, state.enabled ? '1' : '0'); } catch (_) {}
+    document.documentElement.classList.toggle('hermes-tui-on', state.enabled);
+    if (state.app) state.app.hidden = !state.enabled;
+    if (state.returnBtn) state.returnBtn.classList.toggle('show', !state.enabled);
+    if (state.enabled) {
+      scheduleRefresh(0);
+      if (!silent) window.setTimeout(focusComposer, 30);
+    } else {
+      closeOverlay();
+      state.overlay = null;
+    }
+  }
+
+  function scheduleRefresh(delay) {
+    if (!state.enabled) return;
+    window.setTimeout(() => refresh(), delay || 0);
+  }
+
+  // ── Transcript and UI rendering ──────────────────────────────────────
+  function renderStatus() {
+    if (!state.statusEl) return;
+    const now = Date.now();
+    const elapsed = fmtDuration(now - state.startedAt);
+    let statusText = 'ready';
+    let statusClass = '';
+    if (state.busy) {
+      const start = state.busySince || now;
+      const tick = Math.floor((now - start) / 250);
+      const face = FACES[tick % FACES.length];
+      const verb = VERBS[Math.floor(tick / 4) % VERBS.length];
+      statusText = `${face} ${verb}… ${fmtDuration(now - start)}`;
+      statusClass = ' busy';
+    }
+    const msgCount = state.messages.length;
+    const metrics = [];
+    metrics.push(`<span class="ht-muted ht-metric ht-metric-model"> │ ${esc(state.model || 'DeepSeek')}</span>`);
+    if (msgCount) metrics.push(`<span class="ht-muted ht-metric ht-metric-msgs"> │ ${esc(`${msgCount} ${msgCount === 1 ? 'msg' : 'msgs'}`)}</span>`);
+    metrics.push(`<span class="ht-muted ht-metric ht-metric-time"> │ ${esc(elapsed)}</span>`);
+    if (state.think !== null) metrics.push(`<span class="ht-muted ht-metric ht-metric-think"> │ think ${state.think ? 'on' : 'off'}</span>`);
+    if (state.search !== null) metrics.push(`<span class="ht-muted ht-metric ht-metric-search"> │ search ${state.search ? 'on' : 'off'}</span>`);
+    const right = state.title || state.cwd;
+    const rightClass = state.title ? 'ht-right title' : 'ht-right';
+    state.statusEl.innerHTML =
+      `<span class="ht-rule">─\u00a0</span>` +
+      `<span class="ht-status-text${statusClass}">${esc(statusText)}</span>` +
+      metrics.join('') +
+      `<span class="ht-spacer"></span>` +
+      `<span class="ht-rule ht-rule-tail">\u00a0─\u00a0</span>` +
+      `<span class="${rightClass}">${esc(right)}</span>`;
+  }
+
+  function renderMessages(force) {
+    const signature = JSON.stringify(state.messages.map((m) => [m.role, m.content, m.thinking || ''])) + '|' + JSON.stringify(state.localRows.map((r) => [r.after, r.level, r.text]));
+    if (!force && signature === state.signature) return false;
+    state.signature = signature;
+
+    const oldTop = state.scrollEl ? state.scrollEl.scrollTop : 0;
+    const oldBottomGap = state.scrollEl ? state.scrollEl.scrollHeight - state.scrollEl.scrollTop - state.scrollEl.clientHeight : 0;
+    const rows = [];
+
+    const insertLocalAt = (index) => {
+      for (const local of state.localRows) {
+        if (local.after !== index) continue;
+        rows.push(
+          `<div class="ht-msg system ${esc(local.level || '')}">` +
+            `<span class="ht-glyph">·</span><div class="ht-body">${esc(local.text)}</div>` +
+          `</div>`
+        );
+      }
+    };
+
+    let firstUser = true;
+    for (let i = 0; i < state.messages.length; i++) {
+      insertLocalAt(i);
+      const msg = state.messages[i];
+      if (msg.role === 'user') {
+        if (!firstUser) rows.push('<div class="ht-turn-divider">───</div>');
+        firstUser = false;
+        rows.push(
+          `<div class="ht-msg user"><span class="ht-glyph">❯</span><div class="ht-body">${esc(msg.content)}</div></div>`
+        );
+      } else {
+        const thinking = msg.thinking
+          ? `<details class="ht-think" open><summary>Thinking <span class="ht-think-meta">· ${esc(String(msg.thinking.length))} chars</span></summary><div class="ht-think-body">${renderMarkdown(msg.thinking)}</div></details>`
+          : '';
+        rows.push(
+          `<div class="ht-msg assistant"><span class="ht-glyph">┊</span><div class="ht-body">${thinking}${renderMarkdown(msg.content)}</div></div>`
+        );
+      }
+    }
+    insertLocalAt(state.messages.length);
+
+    state.messagesEl.innerHTML = rows.join('');
+
+    if (state.scrollEl) {
+      if (state.firstRender) {
+        state.firstRender = false;
+        if (!state.messages.length) state.scrollEl.scrollTop = 0;
+        else state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+      } else if (state.follow) {
+        state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+      } else {
+        state.scrollEl.scrollTop = oldTop;
+      }
+    }
+    return true;
+  }
+
+  function refresh(force) {
+    if (!state.enabled || !state.built) return;
+    const url = location.href;
+    if (url !== state.url) {
+      state.url = url;
+      state.localRows = [];
+      state.follow = true;
+      state.startedAt = Date.now();
+    }
+
+    const session = currentSessionState();
+    state.title = session.title;
+    state.sessionId = session.sessionId;
+    state.cwd = session.cwd;
+    if (state.panelEls.cwd) state.panelEls.cwd.textContent = session.cwd;
+    if (state.panelEls.session) state.panelEls.session.textContent = session.sessionId;
+    if (state.panelEls.model) state.panelEls.model.textContent = state.model;
+
+    const toggles = deepseekToggles();
+    state.think = toggles.think ? toggles.thinkOn : null;
+    state.search = toggles.search ? toggles.searchOn : null;
+
+    ensureCurrentTab();
+    renderTabs();
+
+    state.attachments = pendingAttachments();
+    renderAttachments();
+
+    let messages;
+    try {
+      messages = collectNativeMessages();
+    } catch (err) {
+      addLocal('transcript read failed: ' + (err && err.message ? err.message : String(err)), 'error');
+      messages = state.messages;
+    }
+    state.messages = messages;
+
+    const busy = deepseekBusy();
+    if (busy && !state.busy) state.busySince = Date.now();
+    if (!busy) state.busySince = 0;
+    state.busy = busy;
+
+    renderMessages(false);
+    renderStatus();
+    renderPanelSummary();
+    if (force) scheduleRefresh(60);
+  }
+
+  function renderPanelSummary() {
+    // Kept as a hook for a future status line in the panel. The current
+    // Reserved for a future status line in the panel.
+  }
+
+  function addLocal(text, level) {
+    state.localRows.push({ text, level: level || 'info', after: state.messages.length });
+    if (state.localRows.length > 30) state.localRows.splice(0, state.localRows.length - 30);
+    renderMessages(false);
+    renderStatus();
+  }
+
+  // ── Overlays and commands ────────────────────────────────────────────
+  function closeOverlay() {
+    if (!state.overlay) return;
+    state.overlay = null;
+    state.picker = null;
+    if (state.overlaysEl) state.overlaysEl.innerHTML = '';
+    window.setTimeout(focusComposer, 20);
+  }
+
+  function modalShell(title, hint, bodyHtml, className) {
+    return `<div class="ht-overlay" data-close="1"><div class="ht-modal ${className || ''}" role="dialog" aria-label="${esc(title)}">` +
+      `<div class="ht-modal-head"><span>${esc(title)}</span><span class="hint">${esc(hint || 'Esc')}</span></div>` +
+      bodyHtml +
+    `</div></div>`;
+  }
+
+  function openPicker(options) {
+    const { title, placeholder, items, onPick, kind } = options;
+    state.overlay = { type: 'picker', kind: kind || 'palette' };
+    state.picker = { title, placeholder, items, onPick, index: 0, inputEl: null, listEl: null };
+    const body = `<input class="ht-modal-input" type="text" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false"><div class="ht-list"></div><div class="ht-modal-foot"><span>↑↓ move · Enter select · Esc close</span><span>${esc(kind === 'sessions' ? 'from the native sidebar' : 'web harness')}</span></div>`;
+    state.overlaysEl.innerHTML = modalShell(title, '', body);
+    const overlay = state.overlaysEl.querySelector('.ht-overlay');
+    const input = state.overlaysEl.querySelector('.ht-modal-input');
+    const list = state.overlaysEl.querySelector('.ht-list');
+    state.picker.inputEl = input;
+    state.picker.listEl = list;
+    input.value = '';
+    input.addEventListener('input', () => {
+      state.picker.index = 0;
+      renderPickerList();
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'ArrowDown') { event.preventDefault(); movePicker(1); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); movePicker(-1); }
+      else if (event.key === 'Enter') { event.preventDefault(); pickCurrent(); }
+      else if (event.key === 'Escape') { event.preventDefault(); closeOverlay(); }
+    });
+    list.addEventListener('mousedown', (event) => {
+      const row = event.target.closest('.ht-row');
+      if (!row) return;
+      event.preventDefault();
+      const index = Number(row.dataset.index);
+      if (Number.isFinite(index)) pickPickerIndex(index);
+    });
+    overlay.addEventListener('mousedown', (event) => {
+      if (event.target === overlay) closeOverlay();
+    });
+    renderPickerList();
+    window.setTimeout(() => input.focus(), 0);
+  }
+
+  function pickerItems() {
+    if (!state.picker) return [];
+    const q = (state.picker.inputEl ? state.picker.inputEl.value : '').trim().toLowerCase();
+    return state.picker.items.filter((item) => {
+      if (!q) return true;
+      return `${item.label} ${item.meta || ''} ${item.search || ''}`.toLowerCase().includes(q);
+    }).slice(0, 80);
+  }
+
+  function renderPickerList() {
+    if (!state.picker || !state.picker.listEl) return;
+    const items = pickerItems();
+    const picker = state.picker;
+    picker.itemsView = items;
+    picker.index = clamp(picker.index, 0, Math.max(0, items.length - 1));
+    if (!items.length) {
+      picker.listEl.innerHTML = '<div class="ht-modal-empty">no matches</div>';
+      return;
+    }
+    const rows = items.map((item, i) =>
+      `<div class="ht-row ${item.kind === 'session' ? 'sessions' : ''} ${i === picker.index ? 'selected' : ''}" data-index="${i}" role="option">` +
+        `<span class="marker">${i === picker.index ? '▸' : ' '}</span>` +
+        `<span class="label">${esc(item.label)}</span>` +
+        `<span class="meta">${esc(item.meta || '')}</span>` +
+      `</div>`
+    ).join('');
+    picker.listEl.innerHTML = rows;
+  }
+
+  function movePicker(delta) {
+    if (!state.picker) return;
+    const len = (state.picker.itemsView || []).length;
+    if (!len) return;
+    state.picker.index = (state.picker.index + delta + len) % len;
+    renderPickerList();
+    const row = state.picker.listEl.querySelector('.ht-row.selected');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  function pickCurrent() {
+    if (!state.picker) return;
+    const items = state.picker.itemsView || [];
+    if (!items.length) return;
+    pickPickerIndex(state.picker.index);
+  }
+
+  function pickPickerIndex(index) {
+    if (!state.picker) return;
+    const items = state.picker.itemsView || [];
+    const item = items[index];
+    if (!item) return;
+    const picker = state.picker;
+    closeOverlay();
+    window.setTimeout(() => {
+      try { picker.onPick(item); } catch (err) { addLocal('action failed: ' + (err && err.message ? err.message : String(err)), 'error'); }
+    }, 0);
+  }
+
+  function openPalette() {
+    openPicker({
+      title: 'Commands',
+      placeholder: 'Type to filter commands…',
+      kind: 'palette',
+      items: COMMANDS.map((cmd) => ({
+        label: cmd.command,
+        meta: cmd.meta,
+        search: cmd.command + ' ' + cmd.meta,
+        run: cmd.run
+      })),
+      onPick: (item) => item.run && item.run()
+    });
+  }
+
+  function openSessions() {
+    const sessions = nativeSessions().map((session) => ({
+      kind: 'session',
+      label: session.title,
+      meta: (session.href === location.href ? 'current · ' : '') + new URL(session.href).pathname.replace(/^\/a\/chat\/s\//, '').slice(0, 8),
+      href: session.href,
+      run: () => {
+        const anchor = Array.from(document.querySelectorAll('a[href]')).find((a) => a.href === session.href);
+        if (anchor) anchor.click(); else location.href = session.href;
+      }
+    }));
+    openPicker({
+      title: 'Sessions',
+      placeholder: 'Filter chats…',
+      kind: 'sessions',
+      items: [
+        {
+          kind: 'session',
+          label: '+ new',
+          meta: 'start a new conversation',
+          run: () => openNewChat()
+        },
+        ...sessions
+      ],
+      onPick: (item) => item.run && item.run()
+    });
+  }
+
+  function ensureCurrentTab() {
+    if (!state.sessionId || state.sessionId === 'new') return;
+    const title = state.title || ('session ' + state.sessionId);
+    const href = location.href;
+    let changed = false;
+    const existing = state.tabs.find((tab) => tab.id === state.sessionId);
+    if (existing) {
+      if (existing.title !== title || existing.href !== href) {
+        existing.title = title;
+        existing.href = href;
+        changed = true;
+      }
+    } else {
+      state.tabs.push({ id: state.sessionId, title, href });
+      changed = true;
+      while (state.tabs.length > MAX_TABS) {
+        const index = state.tabs.findIndex((tab) => tab.id !== state.sessionId);
+        if (index < 0) break;
+        state.tabs.splice(index, 1);
+      }
+    }
+    if (changed) {
+      saveTabs();
+      state.tabsSig = '';
+    }
+  }
+
+  function renderTabs() {
+    if (!state.tabsEl) return;
+    const activeId = state.sessionId && state.sessionId !== 'new' ? state.sessionId : '';
+    const signature = activeId + '|' + state.tabs.map((tab) => [tab.id, tab.title, tab.href].join(':')).join('|');
+    if (signature === state.tabsSig) return;
+    state.tabsSig = signature;
+    const tabs = state.tabs.map((tab, index) => {
+      const active = tab.id === activeId;
+      return `<span class="ht-tab${active ? ' active' : ''}" data-tab-index="${index}" role="tab" aria-selected="${active}" title="${esc(tab.title || tab.id)}">` +
+        `<span class="ht-tab-num">[${index + 1}]</span>` +
+        `<span class="ht-tab-title">${esc(tab.title || tab.id)}</span>` +
+        `<span class="ht-tab-x" data-tab-close="${index}" role="button" aria-label="Remove tab" title="Remove tab">×</span>` +
+      `</span>`;
+    }).join('');
+    const empty = state.tabs.length ? '' : '<span class="ht-tab-empty">no sessions</span>';
+    state.tabsEl.innerHTML = empty + tabs + '<span class="ht-tab-add" id="ht-tab-add" role="button" tabindex="0" title="New chat">[+] new</span>';
+    const activeEl = state.tabsEl.querySelector('.ht-tab.active');
+    if (activeEl) {
+      const barRect = state.tabsEl.getBoundingClientRect();
+      const tabRect = activeEl.getBoundingClientRect();
+      if (tabRect.left < barRect.left) state.tabsEl.scrollLeft -= barRect.left - tabRect.left;
+      else if (tabRect.right > barRect.right) state.tabsEl.scrollLeft += tabRect.right - barRect.right;
+    }
+  }
+
+  function openTab(index) {
+    const tab = state.tabs[index];
+    if (!tab) return;
+    if (tab.id === state.sessionId) {
+      focusComposer();
+      return;
+    }
+    closeOverlay();
+    if (window.__HERMES_TUI_PREVIEW__) {
+      focusComposer();
+      return;
+    }
+    const anchor = Array.from(document.querySelectorAll('a[href]')).find((a) => a.href === tab.href);
+    if (anchor) anchor.click(); else location.href = tab.href;
+  }
+
+  function closeTab(index) {
+    const tab = state.tabs[index];
+    if (!tab) return;
+    state.tabs.splice(index, 1);
+    saveTabs();
+    state.tabsSig = '';
+    renderTabs();
+    if (tab.id === state.sessionId) {
+      if (state.tabs.length) openTab(Math.min(index, state.tabs.length - 1));
+      else openNewChat();
+    }
+  }
+
+  function openNewChat() {
+    if (window.__HERMES_TUI_PREVIEW__) {
+      window.__HERMES_TUI_PREVIEW__.newChat();
+      closeOverlay();
+      return;
+    }
+    location.href = 'https://chat.deepseek.com/';
+  }
+
+  function setDeepThink(want) {
+    const toggle = deepseekToggles().think;
+    if (!toggle) {
+      addLocal('DeepThink toggle not found', 'error');
+      return;
+    }
+    if (toggle.classList.contains('ds-toggle-button--selected') !== !!want) toggle.click();
+    window.setTimeout(() => refresh(true), 160);
+  }
+
+  function toggleSearch() {
+    const toggle = deepseekToggles().search;
+    if (!toggle) {
+      addLocal('Search toggle not found', 'error');
+      return;
+    }
+    toggle.click();
+    window.setTimeout(() => refresh(true), 160);
+  }
+
+  function openModelPicker() {
+    const current = deepseekToggles();
+    const items = [
+      {
+        label: 'chat',
+        meta: (current.thinkOn ? '' : 'current · ') + 'fast replies · DeepThink off',
+        search: 'chat deepthink off fast',
+        run: () => setDeepThink(false)
+      },
+      {
+        label: 'deepthink',
+        meta: (current.thinkOn ? 'current · ' : '') + 'reasoning · DeepThink on',
+        search: 'deepthink reasoner deep think on',
+        run: () => setDeepThink(true)
+      }
+    ];
+    openPicker({
+      title: 'Mode',
+      placeholder: 'Filter DeepSeek modes…',
+      kind: 'palette',
+      items,
+      onPick: (item) => item.run && item.run()
+    });
+  }
+
+  function stopGeneration() {
+    const stop = findStopButton();
+    if (!stop) {
+      addLocal('no generation to stop', 'warn');
+      return;
+    }
+    stop.click();
+  }
+
+  function showHelp() {
+    state.overlay = { type: 'help' };
+    const text =
+`<span class="h">Hermes TUI for DeepSeek — web harness</span>
+
+<span class="a">Keys</span>
+  Ctrl+K        command palette
+  Ctrl+B        sessions (also Ctrl+X, Alt+Shift+S)
+  Alt+1..7      switch persistent session tabs
+  Alt+Shift+H   toggle the native DeepSeek UI
+  Enter         send / run a command
+  Shift+Enter   new line
+  Esc           close this overlay
+
+<span class="a">Commands</span>
+  /new          start a new conversation
+  /sessions     open the chat picker
+  /attach       pick files through the native upload control
+  /detach       clear pending files from the native composer
+  /model        switch Chat / DeepThink mode
+  /think        toggle DeepThink
+  /search       toggle Smart Search
+  /native       toggle the native DeepSeek UI
+  /stop         interrupt the current answer
+  /redraw       re-read the transcript now
+  /help         this help
+  /quit         hide Hermes and show native DeepSeek
+
+<span class="a">What it is</span>
+  A visual and interaction simulation of the Hermes Agent TUI. It reads
+  the active DeepSeek conversation and sends through DeepSeek's own composer.
+  DeepThink and Smart Search are read from the native toggles. No separate
+  API key is required.`;
+    const body = `<pre class="ht-help">${text}</pre>`;
+    state.overlaysEl.innerHTML = modalShell('Help', '', body);
+    const overlay = state.overlaysEl.querySelector('.ht-overlay');
+    const modal = state.overlaysEl.querySelector('.ht-modal');
+    overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) closeOverlay(); });
+    if (modal) {
+      modal.tabIndex = -1;
+      window.setTimeout(() => modal.focus(), 0);
+    }
+  }
+
+  // ── Command actions ──────────────────────────────────────────────────
+  const COMMANDS = [
+    { command: '/new', meta: 'start a new conversation', run: openNewChat },
+    { command: '/sessions', meta: 'show recent chats', run: openSessions },
+    { command: '/attach', meta: 'pick files through the native upload control', run: openAttachPicker },
+    { command: '/detach', meta: 'clear pending files from the native composer', run: detachAllFiles },
+    { command: '/model', meta: 'switch Chat / DeepThink mode', run: openModelPicker },
+    { command: '/think', meta: 'toggle DeepThink', run: () => setDeepThink(!deepseekToggles().thinkOn) },
+    { command: '/search', meta: 'toggle Smart Search', run: toggleSearch },
+    { command: '/native', meta: 'toggle the native DeepSeek UI', run: () => setEnabled(false) },
+    { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
+    { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
+    { command: '/help', meta: 'show keys and commands', run: showHelp },
+    { command: '/quit', meta: 'hide Hermes and show native DeepSeek', run: () => setEnabled(false) }
+  ];
+
+  function runCommand(text) {
+    const cmd = String(text || '').trim().split(/\s+/)[0];
+    const found = COMMANDS.find((item) => item.command === cmd);
+    if (!found) {
+      addLocal(`unknown command: ${cmd} — try /help`, 'warn');
+      state.inputEl.value = '';
+      autoGrow();
+      hideSuggestions();
+      return true;
+    }
+    state.inputEl.value = '';
+    autoGrow();
+    hideSuggestions();
+    try { found.run(); } catch (err) { addLocal('action failed: ' + (err && err.message ? err.message : String(err)), 'error'); }
+    return true;
+  }
+
+  // ── Slash command suggestions ────────────────────────────────────────
+  function updateSuggestions() {
+    if (!state.inputEl || state.overlay) return;
+    const value = state.inputEl.value;
+    if (!/^\/[^\s]*$/.test(value)) {
+      state.suggestions = [];
+      state.suggestionIndex = 0;
+      renderSuggestions();
+      return;
+    }
+    const query = value.toLowerCase();
+    state.suggestions = COMMANDS.filter((cmd) => cmd.command.toLowerCase().startsWith(query)).slice(0, 8);
+    state.suggestionIndex = clamp(state.suggestionIndex, 0, Math.max(0, state.suggestions.length - 1));
+    renderSuggestions();
+  }
+
+  function renderSuggestions() {
+    if (!state.suggestEl) return;
+    if (!state.suggestions.length) {
+      state.suggestEl.hidden = true;
+      state.suggestEl.innerHTML = '';
+      return;
+    }
+    state.suggestEl.hidden = false;
+    state.suggestEl.innerHTML = state.suggestions.map((cmd, i) =>
+      `<div class="ht-suggest-row ${i === state.suggestionIndex ? 'selected' : ''}" data-index="${i}" role="option">` +
+        `<span class="marker">${i === state.suggestionIndex ? '▸' : ' '}</span>` +
+        `<span class="cmd">${esc(cmd.command)}</span>` +
+        `<span class="meta">${esc(cmd.meta)}</span>` +
+      `</div>`
+    ).join('');
+  }
+
+  function hideSuggestions() {
+    if (!state.suggestEl) return;
+    if (!state.suggestions.length) return;
+    state.suggestions = [];
+    state.suggestionIndex = 0;
+    state.suggestEl.hidden = true;
+    state.suggestEl.innerHTML = '';
+  }
+
+  function applySuggestion(index) {
+    const cmd = state.suggestions[index];
+    if (!cmd) return;
+    state.inputEl.value = cmd.command;
+    autoGrow();
+    hideSuggestions();
+    state.inputEl.focus();
+    const end = state.inputEl.value.length;
+    try { state.inputEl.setSelectionRange(end, end); } catch (_) {}
+  }
+
+  // ── Composer ────────────────────────────────────────────────────────
+  function autoGrow() {
+    const input = state.inputEl;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.3)) + 'px';
+  }
+
+  function onComposerInput() {
+    autoGrow();
+    updateSuggestions();
+  }
+
+  function onComposerKeydown(event) {
+    if (event.isComposing) return;
+    const input = state.inputEl;
+    if (!input) return;
+    const value = input.value;
+
+    if (state.suggestions.length) {
+      if (event.key === 'ArrowDown') { event.preventDefault(); state.suggestionIndex = (state.suggestionIndex + 1) % state.suggestions.length; renderSuggestions(); return; }
+      if (event.key === 'ArrowUp') { event.preventDefault(); state.suggestionIndex = (state.suggestionIndex - 1 + state.suggestions.length) % state.suggestions.length; renderSuggestions(); return; }
+      if (event.key === 'Tab') { event.preventDefault(); applySuggestion(state.suggestionIndex); return; }
+      if (event.key === 'Escape') { event.preventDefault(); hideSuggestions(); return; }
+      if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        if (/^\/\S+$/.test(value)) runCommand(value);
+        else applySuggestion(state.suggestionIndex);
+        return;
+      }
+    }
+
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      submitComposer();
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      // Close overlays is handled globally; here it only dismisses inline suggestions.
+      hideSuggestions();
+    }
+  }
+
+  async function submitComposer() {
+    if (!state.inputEl || state.sending) return;
+    const text = state.inputEl.value;
+    const hasText = !!text.trim();
+    const attached = pendingAttachments();
+    if (!hasText && !attached.length) return;
+    if (/^\//.test(text.trim())) {
+      runCommand(text);
+      return;
+    }
+    if (findStopButton()) {
+      addLocal('a response is still generating — use /stop to interrupt', 'warn');
+      return;
+    }
+    state.sending = true;
+    try {
+      const ok = hasText ? await sendToNative(text) : await sendAttachmentsOnly();
+      if (!ok) {
+        focusComposer();
+        return;
+      }
+      state.inputEl.value = '';
+      autoGrow();
+      hideSuggestions();
+      state.follow = true;
+      window.setTimeout(focusComposer, 0);
+      window.setTimeout(() => {
+        refresh();
+      }, 1100);
+    } finally {
+      state.sending = false;
+    }
+  }
+
+  // ── Keyboard and scroll ─────────────────────────────────────────────
+  let resizeFrame = 0;
+  function onViewportResize() {
+    if (!state.enabled || !state.built) return;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      autoGrow();
+      if (state.follow && state.scrollEl) {
+        state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+      }
+    });
+  }
+
+  function onGlobalKeydown(event) {
+    if (event.isComposing) return;
+    const altH = event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && (event.code === 'KeyH' || String(event.key).toLowerCase() === 'h');
+    if (altH) {
+      event.preventDefault();
+      event.stopPropagation();
+      setEnabled(!state.enabled);
+      return;
+    }
+    if (!state.enabled) return;
+    const key = String(event.key || '').toLowerCase();
+    const ctrl = event.ctrlKey && !event.altKey && !event.metaKey;
+    if (ctrl && key === 'k') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!state.overlay) openPalette();
+      return;
+    }
+    if ((ctrl && key === 'b') || (ctrl && key === 'x') || (event.altKey && event.shiftKey && !event.ctrlKey && event.code === 'KeyS')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!state.overlay) openSessions();
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^[1-9]$/.test(String(event.key))) {
+      const tabIndex = Number(event.key) - 1;
+      if (state.tabs[tabIndex]) {
+        event.preventDefault();
+        event.stopPropagation();
+        openTab(tabIndex);
+        return;
+      }
+    }
+    if (event.key === 'Escape') {
+      if (state.overlay) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeOverlay();
+      } else if (state.suggestions.length) {
+        event.preventDefault();
+        hideSuggestions();
+      }
+    }
+  }
+
+  let scrollTimer = 0;
+  function onScroll() {
+    if (state.suppressScroll) return;
+    window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(() => {
+      if (!state.scrollEl) return;
+      const gap = state.scrollEl.scrollHeight - state.scrollEl.scrollTop - state.scrollEl.clientHeight;
+      state.follow = gap < 80;
+    }, 40);
+  }
+
+  window.requestAnimationFrame(() => {
+    build();
+  });
+
+  // Small public handle for debugging and local preview tests.
+  window.__hermesTui = {
+    state,
+    refresh,
+    openPalette,
+    openSessions,
+    openAttachPicker,
+    pendingAttachments,
+    openTab,
+    setEnabled: (enabled) => setEnabled(!!enabled),
+    version: VERSION,
+    katexVersion: KATEX_VERSION
+  };
+})();

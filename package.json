@@ -1,0 +1,20 @@
+{
+  "name": "hermes-tui",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Hermes Agent TUI-style userscript for DeepSeek Chat: sessions, files, reasoning and KaTeX math.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node --check deepseek/src/hermes-tui.user.js && node scripts/build.mjs --check",
+    "test": "node --check deepseek/src/hermes-tui.user.js && node scripts/build.mjs && node --test tests/*.test.mjs",
+    "serve": "python3 -m http.server 4331 --bind 127.0.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "katex": "0.19.2",
+    "playwright-core": "1.66.1"
+  }
+}

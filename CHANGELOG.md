@@ -1,0 +1,38 @@
+# Changelog
+
+## 0.4.0 — 2026-12-25
+
+- Bundle KaTeX 0.19.2 (runtime, CSS and WOFF2 fonts) into the self-contained
+  userscript. Inline and display math from DeepSeek's native `.katex` markup
+  now render with KaTeX instead of TeX source.
+- Add responsive chrome: fluid breakpoints for the banner, panel, status line,
+  session tabs, composer and modal dialogs; hidden lower-priority status
+  metrics on narrow screens; automatic reflow/scroll anchoring on resize.
+- Split the editable source into `deepseek/src/hermes-tui.user.js`; the
+  installable artifact is generated at `deepseek/hermes-tui.user.js`.
+- Add reproducible npm build, metadata/version checks, offline browser tests
+  (Playwright), third-party notices and a local git repository.
+
+## 0.3.0 — 2026-12-25
+
+- Add native file upload via `/attach` and `/detach`; mirror pending files in
+  the composer and include sent files in user transcript rows.
+- Render DeepThink reasoning from `.ds-think-content` as a collapsible
+  `Thinking` section.
+- Add persistent session tabs (max 7, `localStorage`, click/close/`+ new`,
+  `Alt+1..7`) and a current-session marker in the picker.
+- Improve complex Markdown rendering: nested lists, task lists, tables,
+  blockquotes, horizontal rules and KaTeX-source extraction.
+- Add `/detach`, `Ctrl+X` session shortcut, and a Hermes-style tmux-like tab
+  strip.
+
+## 0.2.0 — 2026-12-25
+
+- First DeepSeek variant: native transcript/composer bridge, DeepThink and
+  Smart Search toggles, Model picker, session picker, command palette, and
+  native UI toggle.
+
+## 0.1.3 — archived
+
+- ChatGPT variant, preserved under `archive/chatgpt/` and disabled in
+  Tampermonkey.
