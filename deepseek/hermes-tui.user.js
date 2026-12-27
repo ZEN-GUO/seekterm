@@ -45,7 +45,19 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // Color-block templates from the project-level chromatic-palettes.md.
   const CHROMATIC_PALETTE_KEY = 'hermesTui.chromaticPalette.v1';
   const CHROMATIC_DEFAULT_PALETTE = 'cmyk';
-  const CHROMATIC_DEFAULT_OPACITY_LEVELS = [0.13, 0.3, 0.55, 0.8, 1.0];
+  const CHROMATIC_DEFAULT_OPACITY_LEVELS = [0.25, 0.45, 0.65, 0.85, 1.0];
+  const CHROMATIC_DEFAULT_OPACITY_WEIGHTS = [0.10, 0.15, 0.25, 0.30, 0.20];
+  const CHROMATIC_DEFAULT_OPACITY_CONTRAST = 1;
+  const CHROMATIC_DEFAULT_VISUAL_ENTROPY = 1;
+  const CHROMATIC_COLOR_SALT = 0x1B873593;
+  const CHROMATIC_OPACITY_SALT = 0xCC9E2D51;
+  const CHROMATIC_ENTROPY_SALT = 0x85EBCA6B;
+  const CHROMATIC_RENDER_DEFAULTS = Object.freeze({
+    opacityLevels: Object.freeze([...CHROMATIC_DEFAULT_OPACITY_LEVELS]),
+    opacityWeights: Object.freeze([...CHROMATIC_DEFAULT_OPACITY_WEIGHTS]),
+    opacityContrast: CHROMATIC_DEFAULT_OPACITY_CONTRAST,
+    visualEntropy: CHROMATIC_DEFAULT_VISUAL_ENTROPY
+  });
   const CHROMATIC_PALETTES = [
     { id: "abyss", name: "Abyss", palette: ["#3048D9", "#4D6BFE", "#648FFF", "#39BFFF", "#42E8E0", "#8370FF", "#B5C7FF"] },
     { id: "spectral", name: "Spectral", palette: ["#FF4365", "#FF914D", "#FFE45E", "#A4F65B", "#36E8BD", "#38BDF8", "#6565FF", "#BE69FF", "#F472D0"] },
@@ -934,15 +946,46 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // blocks. The top chrome, substrate panel and footer stay untouched.
   function installChromaticLayer() {
     let palette = [];
-    let opacityLevels = CHROMATIC_DEFAULT_OPACITY_LEVELS;
+    let opacityLevels = [];
+    let opacityWeights = [];
+    let opacityContrast = CHROMATIC_RENDER_DEFAULTS.opacityContrast;
+    let visualEntropy = CHROMATIC_RENDER_DEFAULTS.visualEntropy;
+    let opacityLevelsOverride = null;
+    let renderOpacityWeights = CHROMATIC_RENDER_DEFAULTS.opacityWeights;
+    let renderOpacityContrast = CHROMATIC_RENDER_DEFAULTS.opacityContrast;
+    let renderVisualEntropy = CHROMATIC_RENDER_DEFAULTS.visualEntropy;
     let activePaletteId = CHROMATIC_DEFAULT_PALETTE;
     let revealRate = CHROMATIC_REVEAL_RATE;
+    let visibleOpacityCounts = [];
+    let visibleOpacityTotal = 0;
+    function sanitizeLevels(levels) {
+      const source = Array.isArray(levels) && levels.length ? levels : CHROMATIC_RENDER_DEFAULTS.opacityLevels;
+      return source.map((value) => {
+        const number = Number(value);
+        return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : 0;
+      });
+    }
+    function normalizeWeights(weights, count) {
+      const source = Array.isArray(weights) && weights.length === count ? weights : Array(count).fill(1);
+      const values = source.map((value) => {
+        const number = Number(value);
+        return Number.isFinite(number) && number > 0 ? number : 0;
+      });
+      const total = values.reduce((sum, value) => sum + value, 0);
+      return total > 0 ? values.map((value) => value / total) : Array(count).fill(1 / count);
+    }
     function applyPalette(id) {
       const entry = CHROMATIC_PALETTES.find((item) => item.id === id) ||
         CHROMATIC_PALETTES.find((item) => item.id === CHROMATIC_DEFAULT_PALETTE);
       palette = entry.palette;
-      opacityLevels = entry.opacityLevels || CHROMATIC_DEFAULT_OPACITY_LEVELS;
+      const levels = opacityLevelsOverride || entry.opacityLevels || CHROMATIC_RENDER_DEFAULTS.opacityLevels;
+      opacityLevels = sanitizeLevels(levels);
+      opacityWeights = normalizeWeights(renderOpacityWeights, opacityLevels.length);
+      opacityContrast = renderOpacityContrast;
+      visualEntropy = renderVisualEntropy;
       activePaletteId = entry.id;
+      visibleOpacityCounts = Array(opacityLevels.length).fill(0);
+      visibleOpacityTotal = 0;
       return activePaletteId;
     }
     applyPalette(state.chromaticPalette);
@@ -998,10 +1041,34 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       seed = Math.imul(seed, 0x846ca68b);
       return (seed ^ seed >>> 16) >>> 0;
     }
-    function intensity(n) {
-      const v = n % 100;
-      const index = v < 49 ? 0 : v < 78 ? 1 : v < 92 ? 2 : v < 98 ? 3 : 4;
-      return opacityLevels[Math.min(index, opacityLevels.length - 1)];
+    function effectiveOpacity(level) {
+      const base = Math.max(0, Math.min(1, Number(level) || 0));
+      return opacityContrast === 1 ? base : Math.pow(base, opacityContrast);
+    }
+    function opacityFor(item) {
+      const unit = random((item.seed >>> 0) ^ CHROMATIC_OPACITY_SALT) / 4294967296;
+      let index = opacityWeights.length - 1;
+      let cumulative = 0;
+      for (let i = 0; i < opacityWeights.length; i++) {
+        cumulative += opacityWeights[i];
+        if (unit < cumulative) { index = i; break; }
+      }
+      const configured = opacityLevels[index] ?? opacityLevels[opacityLevels.length - 1] ?? 1;
+      return { index, configured, alpha: effectiveOpacity(configured) };
+    }
+    function colorFor(item) {
+      const count = palette.length || 1;
+      const unit = random((item.seed >>> 0) ^ CHROMATIC_COLOR_SALT) / 4294967296;
+      const randomIndex = Math.min(count - 1, Math.floor(unit * count));
+      const entropy = Math.max(0, Math.min(1, visualEntropy));
+      if (entropy >= 1) return palette[randomIndex];
+      const cycleIndex = item.seq % count;
+      if (entropy <= 0) return palette[cycleIndex];
+      const mode = random((item.seed >>> 0) ^ CHROMATIC_ENTROPY_SALT) / 4294967296;
+      return palette[mode < entropy ? randomIndex : cycleIndex];
+    }
+    function makeSeed(text, seq) {
+      return hash(`${seq}\u0000${text}`);
     }
     function parts(text) {
       if (segmenter) return Array.from(segmenter.segment(text), (x) => ({ text: x.segment, index: x.index }));
@@ -1039,24 +1106,31 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       ctx.fillStyle = color;
       ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
     }
-    function drawGlyph(text, rect, dpr, gridSize, squareMode) {
-      const seed = hash(text);
-      if (squareMode || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
-        const n = random(seed);
+    function drawGlyph(item, rect, dpr) {
+      const text = item.text;
+      const gridSize = item.gridSize;
+      const color = colorFor(item);
+      const opacity = opacityFor(item);
+      if (visibleOpacityCounts.length !== opacityLevels.length) {
+        visibleOpacityCounts = Array(opacityLevels.length).fill(0);
+        visibleOpacityTotal = 0;
+      }
+      visibleOpacityCounts[opacity.index] = (visibleOpacityCounts[opacity.index] || 0) + 1;
+      visibleOpacityTotal++;
+      if (item.square || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
         const size = gridSize;
         rectangle(
           rect.left + (rect.width - size) / 2,
           rect.top + (rect.height - size) / 2,
           size,
           size,
-          palette[n % palette.length],
-          intensity(n >>> 8),
+          color,
+          opacity.alpha,
           dpr
         );
       } else {
-        const n = random(seed);
         const y = rect.top + (rect.height - gridSize) / 2;
-        rectangle(rect.left, y, rect.width, gridSize, palette[n % palette.length], intensity(n >>> 8), dpr);
+        rectangle(rect.left, y, rect.width, gridSize, color, opacity.alpha, dpr);
       }
       drawn++;
     }
@@ -1179,7 +1253,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         ctx.beginPath();
         ctx.rect(visible.left * dpr, visible.top * dpr, (visible.right - visible.left) * dpr, (visible.bottom - visible.top) * dpr);
         ctx.clip();
-        drawGlyph(item.text, rect, dpr, item.gridSize, item.square);
+        drawGlyph(item, rect, dpr);
         ctx.restore();
         if (item.formulaId !== undefined && !formulaIds.has(item.formulaId)) {
           formulaIds.add(item.formulaId);
@@ -1256,6 +1330,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         seq += formula.length;
       }
 
+      // Give every generated block its own style sequence. Seeding by the
+      // glyph text alone makes common characters share one opacity/color and
+      // skews the visible distribution toward whatever those glyphs sampled.
+      for (const item of items) item.seed = makeSeed(item.text, item.seq);
+
       // Reading order for the block stream is visual order. This also puts
       // list markers before their text and inline formulas in their line.
       items.sort((a, b) => (a.sortTop - b.sortTop) || (a.sortLeft - b.sortLeft) || (a.seq - b.seq));
@@ -1299,6 +1378,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawn = 0;
         katexBoxes = 0;
+        visibleOpacityCounts = Array(opacityLevels.length).fill(0);
+        visibleOpacityTotal = 0;
       }
     }
     function clearVisuals() {
@@ -1349,6 +1430,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       drawn = 0;
       katexBoxes = 0;
+      visibleOpacityCounts = Array(opacityLevels.length).fill(0);
+      visibleOpacityTotal = 0;
       if (!count) return;
       drawGlyphItems(items.slice(0, count), dpr, dx, dy, viewport, new Set());
     }
@@ -1465,6 +1548,80 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     state.app.addEventListener('scroll', scrollSchedule, { passive: true, capture: true });
     if (document.fonts) document.fonts.ready.then(markDirty);
 
+    function opacityCountsFor(items) {
+      const counts = Array(opacityLevels.length).fill(0);
+      for (const item of items) {
+        const style = opacityFor(item);
+        counts[style.index] = (counts[style.index] || 0) + 1;
+      }
+      return counts;
+    }
+    function buildHistogram(counts, total) {
+      return {
+        total,
+        levels: opacityLevels.map((level, index) => {
+          const count = counts[index] || 0;
+          return {
+            index,
+            opacity: effectiveOpacity(level),
+            configuredOpacity: level,
+            weight: opacityWeights[index] || 0,
+            count,
+            ratio: total > 0 ? count / total : 0
+          };
+        })
+      };
+    }
+    function renderConfigSnapshot() {
+      return {
+        paletteId: activePaletteId,
+        opacityLevels: opacityLevels.slice(),
+        opacityWeights: opacityWeights.slice(),
+        opacityContrast,
+        visualEntropy
+      };
+    }
+    function histogramSnapshot() {
+      const generatedCounts = cache ? opacityCountsFor(cache.items) : Array(opacityLevels.length).fill(0);
+      const visibleCounts = Array(opacityLevels.length).fill(0);
+      for (let i = 0; i < visibleCounts.length; i++) visibleCounts[i] = visibleOpacityCounts[i] || 0;
+      return {
+        paletteId: activePaletteId,
+        active: holdAll || streamMode,
+        config: {
+          opacityLevels: opacityLevels.slice(),
+          opacityWeights: opacityWeights.slice(),
+          opacityContrast,
+          visualEntropy
+        },
+        effectiveOpacityLevels: opacityLevels.map((level) => effectiveOpacity(level)),
+        generated: buildHistogram(generatedCounts, cache ? cache.total : 0),
+        visible: buildHistogram(visibleCounts, visibleOpacityTotal)
+      };
+    }
+    function setRenderConfig(next) {
+      if (!next || typeof next !== 'object') return renderConfigSnapshot();
+      if (Object.prototype.hasOwnProperty.call(next, 'opacityLevels')) {
+        if (next.opacityLevels === null) opacityLevelsOverride = null;
+        else if (Array.isArray(next.opacityLevels) && next.opacityLevels.length) opacityLevelsOverride = sanitizeLevels(next.opacityLevels);
+      }
+      if (Object.prototype.hasOwnProperty.call(next, 'opacityWeights')) {
+        if (next.opacityWeights === null) renderOpacityWeights = CHROMATIC_RENDER_DEFAULTS.opacityWeights;
+        else if (Array.isArray(next.opacityWeights) && next.opacityWeights.length) renderOpacityWeights = next.opacityWeights;
+      }
+      if (next.opacityContrast != null) {
+        const value = Number(next.opacityContrast);
+        if (Number.isFinite(value)) renderOpacityContrast = Math.max(0.05, Math.min(4, value));
+      }
+      if (next.visualEntropy != null) {
+        const value = Number(next.visualEntropy);
+        if (Number.isFinite(value)) renderVisualEntropy = Math.max(0, Math.min(1, value));
+      }
+      applyPalette(activePaletteId);
+      schedule();
+      return renderConfigSnapshot();
+    }
+
     return {
       setEnabled(value) {
         enabled = Boolean(value);
@@ -1500,6 +1657,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       get glyphs() { return drawn; },
       get katexBoxes() { return katexBoxes; },
       get paletteId() { return activePaletteId; },
+      get renderConfig() { return renderConfigSnapshot(); },
+      get opacityHistogram() { return histogramSnapshot(); },
       get streaming() { return streamMode; },
       get holdAll() { return holdAll; },
       get revealed() { return Math.floor(revealed); },
@@ -1508,6 +1667,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         applyPalette(id);
         schedule();
       },
+      setRenderConfig,
       refresh: schedule
     };
   }
@@ -2564,6 +2724,46 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     stop.click();
   }
 
+  function showChromaticStats() {
+    const layer = state.chromaticLayer;
+    if (!layer) {
+      addLocal('chromatic layer is not ready', 'warn');
+      return;
+    }
+    const histogram = layer.opacityHistogram;
+    const percent = (value) => `${(value * 100).toFixed(1)}%`;
+    const table = (section) => [
+      '  idx   opacity  weight   count   actual',
+      ...section.levels.map((level) =>
+        `  ${String(level.index).padStart(3)}  ${level.opacity.toFixed(2).padStart(8)}  ${percent(level.weight).padStart(6)}  ${String(level.count).padStart(6)}  ${percent(level.ratio).padStart(7)}`
+      )
+    ].join('\n');
+    const text = [
+      `palette: ${histogram.paletteId}    active: ${histogram.active ? 'yes' : 'no'}`,
+      `opacityContrast: ${histogram.config.opacityContrast.toFixed(2)}    visualEntropy: ${histogram.config.visualEntropy.toFixed(2)}`,
+      `configured levels: ${histogram.config.opacityLevels.map((value) => value.toFixed(2)).join(', ')}`,
+      '',
+      `Generated blocks: ${histogram.generated.total}`,
+      table(histogram.generated),
+      '',
+      `Visible blocks: ${histogram.visible.total}`,
+      table(histogram.visible),
+      '',
+      'Generated = all cached blocks for the current target.',
+      'Visible = blocks drawn in the last canvas frame.'
+    ].join('\n');
+    state.overlay = { type: 'stats' };
+    const body = `<pre class="ht-help" tabindex="0">${esc(text)}</pre>`;
+    state.overlaysEl.innerHTML = modalShell('Chromatic Opacity Histogram', '', body);
+    const overlay = state.overlaysEl.querySelector('.ht-overlay');
+    const modal = state.overlaysEl.querySelector('.ht-modal');
+    overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) closeOverlay(); });
+    if (modal) {
+      modal.tabIndex = -1;
+      window.setTimeout(() => modal.querySelector('.ht-help')?.focus(), 0);
+    }
+  }
+
   function showHelp() {
     state.overlay = { type: 'help' };
     const text =
@@ -2619,6 +2819,7 @@ ${COMMAND_GROUPS.map((group) => {
     { command: '/stop', group: 'Response', meta: 'Stop the current response', run: stopGeneration },
     { command: '/blocks', group: 'Color blocks', meta: 'Toggle blocks during response streaming', run: () => setBlocks(!state.blocks) },
     { command: '/blocks-all', group: 'Color blocks', meta: 'Toggle blocks over the whole transcript (demo)', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
+    { command: '/blocks-stats', group: 'Color blocks', meta: 'Debug: opacity level histogram', run: showChromaticStats },
     { command: '/blocks-palette', group: 'Color blocks', meta: 'Choose the color-block palette', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({
       command: `/blocks-palette-${entry.id}`,
@@ -2878,6 +3079,9 @@ ${COMMAND_GROUPS.map((group) => {
     setBlockHold: (enabled) => setBlockHold(!!enabled),
     setBlockRate: (rate) => setBlockRate(rate),
     setChromaticPalette: (id) => setChromaticPalette(id),
+    getChromaticRenderConfig: () => state.chromaticLayer?.renderConfig || null,
+    setChromaticRenderConfig: (config) => state.chromaticLayer?.setRenderConfig(config),
+    getChromaticHistogram: () => state.chromaticLayer?.opacityHistogram || null,
     version: VERSION,
     katexVersion: KATEX_VERSION
   };

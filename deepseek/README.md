@@ -63,7 +63,7 @@ is the main variant; the ChatGPT version is archived at
   and `#F87185` error. The six-row wordmark fades `#4D6BFE → #7690FF → #A5B5FF`.
 - **Chromatic streaming blocks (experimental)** — `/blocks` toggles the Canvas layer adapted from
   `../chromatic/engine.js`. It is not a permanent block mode: during the current assistant answer's
-  stream, only that answer's `.ht-body` is replaced by sparse blocks and the live answer is clipped
+  stream, only that answer's `.ht-body` is replaced by blocks and the live answer is clipped
   to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each, exactly
   the font-size square; Latin and other narrow glyphs become letter-width bars of the same height.
   There is no gutter between adjacent blocks or bars. Wide-glyph selection uses Unicode rather than
@@ -82,6 +82,16 @@ is the main variant; the ChatGPT version is archived at
   template directly. The default template is **CMYK** (`/blocks-palette-cmyk`), including the regular
   five-level opacity ladder; special templates use their own `opacityLevels`. Palette choice is
   stored in `localStorage` and is independent of the DeepSeek-blue UI theme.
+- **Chromatic opacity parameters** — the default opacity ramp is
+  `[0.25, 0.45, 0.65, 0.85, 1.00]` with probability weights
+  `[0.10, 0.15, 0.25, 0.30, 0.20]`. Every generated block derives color and opacity from separate
+  salted hash streams, so the opacity distribution is independent of which palette color is chosen.
+  `opacityContrast` (default `1`) is a gamma applied to the ramp, and `visualEntropy` (default `1`)
+  mixes hash-random palette selection with deterministic palette cycling. Both are independent of
+  the opacity distribution. `/blocks-stats` opens a debug histogram of generated and visible block
+  counts/ratios; `window.__hermesTui.getChromaticHistogram()` and
+  `window.__hermesTui.setChromaticRenderConfig({ opacityLevels, opacityWeights, opacityContrast, visualEntropy })`
+  expose the same data and controls for inspection.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
   ultra-wide screens; all interface text, headings and controls use one fixed **12px / 1.4** terminal cell; the decorative art is scaled to fit the panel.
@@ -117,6 +127,7 @@ when typing `/blocks-palette-`.
 | `/stop` | Stop the current response. |
 | `/blocks` | Toggle blocks during response streaming. |
 | `/blocks-all` | Toggle blocks over the entire transcript for inspection. |
+| `/blocks-stats` | Open the debug opacity histogram for generated and visible blocks. |
 | `/blocks-palette` / `/blocks-palette-<id>` | Choose a color-block palette / select one by ID. |
 | `/refresh` | Re-read the current DeepSeek conversation. |
 | `/native` | Hide the overlay and show native DeepSeek. |

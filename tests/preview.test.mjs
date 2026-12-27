@@ -86,7 +86,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       proto.fillRect = function (x, y, w, h) {
         if (window.__htRecordFills) {
           const dpr = window.devicePixelRatio || 1;
-          (window.__htFillRects ||= []).push([x / dpr, y / dpr, w / dpr, h / dpr]);
+          (window.__htFillRects ||= []).push([x / dpr, y / dpr, w / dpr, h / dpr, this.globalAlpha]);
         }
         return original.apply(this, arguments);
       };
@@ -291,9 +291,19 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         canvas: canvas ? {
           display: canvasStyle.display,
           zIndex: canvasStyle.zIndex,
+          opacity: canvasStyle.opacity,
           width: canvas.width,
           height: canvas.height
         } : null,
+        canvasOpacityChain: (() => {
+          const chain = [];
+          let node = canvas;
+          while (node) {
+            chain.push(getComputedStyle(node).opacity);
+            node = node.parentElement || (node.getRootNode() && node.getRootNode().host) || null;
+          }
+          return chain;
+        })(),
         messagesFill: fill('#ht-messages'),
         userSelect: getComputedStyle(root.querySelector('#ht-messages')).userSelect,
         glyphItems: [...root.querySelectorAll('.ht-glyph')].map((el) => ({
@@ -316,6 +326,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(blocks.katexChildVisibility, 'hidden', 'KaTeX internals should be replaced by the block grid');
     assert.equal(blocks.canvas?.display, 'block');
     assert.equal(blocks.canvas?.zIndex, '2');
+    assert.equal(blocks.canvas?.opacity, '1');
+    assert.ok(blocks.canvasOpacityChain.every((value) => Number(value) === 1), 'no ancestor opacity should multiply the canvas alpha');
     assert.ok(blocks.canvas?.width >= 1440, 'canvas should cover the viewport at DPR');
     assert.equal(blocks.messagesFill, 'rgba(0, 0, 0, 0)', 'transcript text should be replaced by blocks');
     assert.equal(blocks.userSelect, 'none', 'the blockified transcript should not expose selectable text');
@@ -372,6 +384,85 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       Math.abs(inlineFills[0][2] - 12) <= 0.05 && Math.abs(inlineFills[0][3] - 12) <= 0.05,
       'the inline formula block should match the Hanzi block size'
     );
+
+    const alphaValues = [...new Set(fills.map(([, , , , alpha]) => Number(alpha).toFixed(4)))]
+      .map(Number)
+      .sort((a, b) => a - b);
+    assert.deepEqual(
+      alphaValues,
+      [0.25, 0.45, 0.65, 0.85, 1],
+      'the canvas should apply each configured opacity once without extra alpha multiplication'
+    );
+
+    const histogram = await page.evaluate(() => window.__hermesTui.getChromaticHistogram());
+    assert.deepEqual(histogram.config.opacityLevels, [0.25, 0.45, 0.65, 0.85, 1]);
+    assert.deepEqual(histogram.config.opacityWeights, [0.10, 0.15, 0.25, 0.30, 0.20]);
+    assert.equal(histogram.config.opacityContrast, 1);
+    assert.equal(histogram.config.visualEntropy, 1);
+    assert.equal(histogram.active, true);
+    const layerTotals = await page.evaluate(() => ({
+      total: window.__hermesTui.state.chromaticLayer.total,
+      glyphs: window.__hermesTui.state.chromaticLayer.glyphs
+    }));
+    assert.equal(histogram.generated.total, layerTotals.total);
+    assert.equal(histogram.visible.total, layerTotals.glyphs);
+    for (const section of [histogram.generated, histogram.visible]) {
+      assert.equal(section.levels.length, 5);
+      assert.equal(
+        section.levels.reduce((sum, level) => sum + level.count, 0),
+        section.total,
+        `${section === histogram.generated ? 'generated' : 'visible'}: histogram counts should sum to the total`
+      );
+      for (const level of section.levels) {
+        assert.ok(
+          Math.abs(level.ratio - level.weight) < 0.03,
+          `opacity ${level.opacity}: actual ${level.ratio} should match weight ${level.weight}`
+        );
+      }
+    }
+
+    await page.locator('#ht-input').fill('/blocks-stats');
+    await page.keyboard.press('Enter');
+    const statsDialog = page.getByRole('dialog', { name: 'Chromatic Opacity Histogram' });
+    await statsDialog.waitFor();
+    const statsText = await statsDialog.locator('.ht-help').innerText();
+    assert.match(statsText, /Generated blocks: \d+/);
+    assert.match(statsText, /Visible blocks: \d+/);
+    assert.match(statsText, /0\.25\s+10\.0%/);
+    assert.match(statsText, /1\.00\s+20\.0%/);
+    await page.keyboard.press('Escape');
+
+    const independent = await page.evaluate(() => {
+      const api = window.__hermesTui;
+      const initial = api.getChromaticHistogram();
+      const counts = initial.generated.levels.map((level) => level.count);
+      api.setChromaticRenderConfig({ visualEntropy: 0 });
+      const entropy = api.getChromaticHistogram();
+      api.setChromaticRenderConfig({ visualEntropy: 1, opacityContrast: 0.5 });
+      const contrast = api.getChromaticHistogram();
+      api.setChromaticRenderConfig({ opacityWeights: [1, 0, 0, 0, 0] });
+      const weighted = api.getChromaticHistogram();
+      api.setChromaticRenderConfig({ opacityLevels: null, opacityWeights: null, opacityContrast: 1, visualEntropy: 1 });
+      return {
+        counts,
+        entropyCounts: entropy.generated.levels.map((level) => level.count),
+        contrastCounts: contrast.generated.levels.map((level) => level.count),
+        contrastLevels: contrast.effectiveOpacityLevels,
+        weightedCounts: weighted.generated.levels.map((level) => level.count),
+        weightedTotal: weighted.generated.total,
+        restored: api.getChromaticRenderConfig()
+      };
+    });
+    assert.deepEqual(independent.entropyCounts, independent.counts, 'visual entropy should not change opacity selection');
+    assert.deepEqual(independent.contrastCounts, independent.counts, 'opacity contrast should not change level selection counts');
+    assert.notDeepEqual(independent.contrastLevels, [0.25, 0.45, 0.65, 0.85, 1], 'opacity contrast should change the rendered ramp');
+    assert.equal(independent.weightedCounts[0], independent.weightedTotal);
+    assert.deepEqual(independent.weightedCounts.slice(1), [0, 0, 0, 0], 'opacity weights should drive level selection');
+    assert.deepEqual(independent.restored.opacityLevels, [0.25, 0.45, 0.65, 0.85, 1]);
+    assert.deepEqual(independent.restored.opacityWeights, [0.10, 0.15, 0.25, 0.30, 0.20]);
+    assert.equal(independent.restored.opacityContrast, 1);
+    assert.equal(independent.restored.visualEntropy, 1);
+    await page.waitForTimeout(120);
 
     const blocksBeforeCollapse = await page.evaluate(() => window.__hermesTui.state.chromaticLayer.total);
     await page.locator('#hermes-tui-host').evaluate((host) => host.shadowRoot.querySelector('.ht-think > summary').click());
@@ -749,7 +840,7 @@ test('command names, descriptions and legacy aliases stay in sync', { timeout: 6
       description: row.querySelector('.meta').textContent,
       clipped: row.querySelector('.label').scrollWidth > row.querySelector('.label').clientWidth + 1
     })));
-    for (const name of ['/chats', '/clear-files', '/art-whale-ansi', '/art-logo-color', '/mode', '/blocks-palette', '/refresh', '/native', '/help']) {
+    for (const name of ['/chats', '/clear-files', '/art-whale-ansi', '/art-logo-color', '/mode', '/blocks-palette', '/blocks-stats', '/refresh', '/native', '/help']) {
       assert.ok(entries.some(entry => entry.name === name), `${name} missing from command picker`);
     }
     for (const name of ['/sessions', '/detach', '/model', '/quit', '/palette-cmyk', '/blocks-palette-cmyk']) {
