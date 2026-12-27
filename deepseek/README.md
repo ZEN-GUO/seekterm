@@ -1,18 +1,19 @@
 # Hermes TUI for DeepSeek
 
-A Hermes Agent TUI-styled overlay for **chat.deepseek.com**. This is the main variant; the ChatGPT
-version is archived at [`../archive/chatgpt/`](../archive/chatgpt/README.md).
+A terminal-styled overlay for **chat.deepseek.com**, visually derived from Hermes Agent's TUI. This
+is the main variant; the ChatGPT version is archived at
+[`../archive/chatgpt/`](../archive/chatgpt/README.md).
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.5.0)
+## Current scope (v0.6.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
   language label. DeepSeek's `.ds-think-content` reasoning block is extracted separately and shown
   in a collapsible **Thinking** section before the final answer.
 - **Complex Markdown** — headings, nested unordered/ordered lists, task lists, tables, blockquotes,
-  inline emphasis/code/links, horizontal rules, fenced code, and math are rendered into Hermes-style
+  inline emphasis/code/links, horizontal rules, fenced code, and math are rendered into dense
   terminal HTML. Inline and display math use the bundled **KaTeX 0.19.2** runtime and WOFF2 fonts.
   Images are skipped.
 - **Native composer** — text is injected into DeepSeek's textarea and sent with its primary circle
@@ -23,26 +24,29 @@ version is archived at [`../archive/chatgpt/`](../archive/chatgpt/README.md).
   included in the user transcript row.
 - **Streaming** — activity faces/verbs and the status rule follow DeepSeek's send/stop button state.
   `/stop` presses the native stop control.
-- **DeepThink / Smart Search** — both native toggles are mirrored in the status rule. `/think` and
+- **DeepThink / Web Search** — both native toggles are mirrored in the status rule. `/think` and
   `/search` flip them; `/model` opens a Chat / DeepThink mode picker that really clicks the toggle.
-- **Persistent session tabs** — a compact terminal-style strip under the top edge, stored in
+- **Persistent chat tabs** — a compact terminal-style strip under the top edge, stored in
   `localStorage` (up to 7 recent chats). Click a tab, use `Alt+1..7`, close a tab with `×`, or press
   `[+] new`. The active tab follows the native title. Tabs are append-only recent history; the
   session picker remains the full list of links DeepSeek has loaded.
-- **Sessions** — `Ctrl+B` or `Ctrl+X` opens the Hermes-style switcher, built from the native sidebar
+- **Chats** — `Ctrl+B` or `Ctrl+X` opens the terminal-style switcher, built from the native sidebar
   links that are currently rendered. The current chat is marked. No paging is done.
-- **Interface** — Hermes Agent v1.1.1 banner, caduceus panel, palette, rule/status line, command
-  palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`, `/attach`, `/detach`,
-  `/sessions`, `/native`, `/stop`, `/redraw`, `/help`, `/quit`, and native toggle
-  (`Alt+Shift+H` plus the `☤ HERMES` return pill).
+- **Interface** — DeepSeek 3-D slash-art wordmark, `>_ deepseek_web` tagline, DeepSeek Web
+  Surface / DeepSeek Capabilities / Overlay Contract sections, caduceus panel, palette, rule/status
+  line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
+  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/help`, `/quit`, and native
+  toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
-  ultra-wide screens, type scales fluidly on both axes with a taller scale for portrait windows
-  (`max-aspect-ratio: 3/4`), and short windows compact or hide decorative chrome. The status rule
+  ultra-wide screens, a dense 12px type baseline grows fluidly to 14px (with a mild 15px cap for
+  tall portrait windows, `max-aspect-ratio: 3/4`), and short windows compact or hide decorative
+  chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard scrolling still works.
+  The status rule
   measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
   strip scrolls and keeps the active tab visible; `resize`/`visualViewport` handling re-grows the
-  composer and preserves bottom-follow. The interface still targets the dense monospace Hermes
-  look rather than a card-based web layout.
+  composer and preserves bottom-follow. The interface targets the dense monospace terminal look
+  rather than a card-based web layout.
 
 ## Responsive conventions used
 
@@ -109,15 +113,15 @@ The test chats used for this pass are synthetic and safe to inspect:
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
-- **Responsive** — the offline Chrome test covers 17 viewports across portrait, wide, square,
+- **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,
   short-landscape and phone aspect ratios, including 1440x2560, 2560x1440, 3840x2160, 1080x1920,
-  1024x1366, 1920x1080, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
+  1024x1366, 1920x1080, 1662x1335, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
   app/scroll/message/status/panel overflow, footer visibility, active-tab visibility, shell
   centring, font-scale expectations, palette geometry and the multi-tab strip after a reload.
-- **Live resize proof** — v0.5.0 was reloaded in the live DeepSeek chat and resized to 1440x2560,
-  2560x1440 and 1080x1920. The 1440x2560 layout used 24px type, 1440px shell width and 1351px
-  content width; the 2560x1440 layout used ~18px type inside a centred 1440px shell. Both kept the
-  three benign test tabs, both KaTeX formulas and no `.katex-error`.
+- **Live resize proof** — v0.6.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
+  and 2560x1440. The 1440x2560 layout used 15px type with a 1440px shell; the 2560x1440 layout
+  used ~13.35px type inside a centred 1440px shell. The test chats retained the three benign tabs
+  and rendered KaTeX with zero `.katex-error` nodes.
 
 ![Live complex Markdown rendering](live-markdown.png)
 
@@ -145,13 +149,13 @@ The test chats used for this pass are synthetic and safe to inspect:
 - `preview.png`, `preview-palette.png` — offline preview and command palette.
 - `katex-preview.png` — KaTeX inline/display rendering in the offline preview.
 - `responsive-390.png` — compact 390px-wide preview layout.
-- `portrait-1440x2560.png` — the tall portrait desktop layout that motivated the v0.5 pass.
+- `portrait-1440x2560.png` — tall portrait desktop preview layout.
 - `wide-2560x1440.png` — centred 1440px column on an ultra-wide desktop.
 - `live-deepseek.png` — reasoning + persistent session tabs on the live site.
 - `live-markdown.png` / `live-markdown-top.png` — live complex Markdown test.
 - `live-attachment.png` — live file upload test.
 - `live-katex.png` — live DeepSeek display/inline math test.
-- `live-1440x2560.png` / `live-2560x1440.png` — live v0.5.0 portrait/wide resize proof.
+- `live-1440x2560.png` / `live-2560x1440.png` — live v0.6.0 portrait/wide resize proof.
 
 ## Preview / install
 
@@ -180,7 +184,7 @@ npm test           # build, then run the offline Chrome test suite
 `/usr/bin/google-chrome`, `/usr/bin/chromium`, `/usr/bin/chromium-browser`. The test starts its own
 static server and a fresh browser context, so it does not touch the user's browser profile or
 DeepSeek session. Tests cover KaTeX output, source math extraction, complex Markdown, the simulated
-file picker, upload/attachment state, tab seeding and 17 viewport sizes.
+file picker, upload/attachment state, tab seeding and 18 viewport sizes.
 
 Edit `deepseek/src/hermes-tui.user.js` — not the generated file. The build requires the pinned
 `katex@0.19.2` dev dependency and produces a deterministic output. `deepseek/hermes-tui.user.js` is
@@ -207,5 +211,6 @@ committed so the preview/install URL keeps working without running a build first
 - The native composer is the only send path; if DeepSeek changes its textarea or circular send
   control, the overlay reports a warning instead of silently falling back.
 
-HERMES-AGENT banner art, TUI palette and panel vocabulary come from Hermes Agent v1.1.1 for visual
-reference. This is an independent, unaffiliated personal experiment.
+The caduceus art, TUI palette and panel vocabulary come from Hermes Agent v1.1.1 for visual
+reference; the DeepSeek 3-D wordmark was generated with Figlet's `3-D` font. This is an independent,
+unaffiliated personal experiment.

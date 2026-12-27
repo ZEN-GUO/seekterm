@@ -70,7 +70,7 @@
         </div>
         <div class="ds-markdown ds-assistant-message-main-content">
           <h2>Reading the active thread</h2>
-          <p>The harness keeps the native DeepSeek thread as the source of truth. It reads the visible <code>.ds-message</code> rows and maps them to Hermes-style transcript lines.</p>
+          <p>The overlay keeps the native DeepSeek thread as the source of truth. It reads the visible <code>.ds-message</code> rows and maps them to dense terminal transcript lines.</p>
           <h3>Native structure</h3>
           <ul>
             <li>Transcript
@@ -187,7 +187,7 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
   };
   const answerFor = (text) => {
     if (!/code|function|program|script/i.test(text)) {
-      return '<p>Received. This preview reply is generated locally so the composer bridge and streaming state can be checked without a model call.</p><ul><li>DeepSeek textarea -> input event</li><li>primary circle -> native send</li><li>Hermes-style transcript</li></ul>';
+      return '<p>Received. This preview reply is generated locally so the composer bridge and streaming state can be checked without a model call.</p><ul><li>DeepSeek textarea -> input event</li><li>primary circle -> native send</li><li>terminal transcript</li></ul>';
     }
     return '<p>Here is a small example, rendered with the DeepSeek code block shape that the harness extracts.</p><div class="md-code-block md-code-block-light"><div class="md-code-block-banner-wrap"><div class="md-code-block-banner md-code-block-banner-lite"><span class="d813de27">js</span><span class="code-info-button-text">复制</span></div></div><pre>function add(a, b) {\n  return a + b;\n}\n\nconsole.log(add(2, 3));</pre></div><p>The preview answer is local; no network call leaves this page.</p>';
   };

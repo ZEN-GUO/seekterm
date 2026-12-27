@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0 — 2026-12-26
+
+- Rebrand the overlay chrome for DeepSeek: 3-D slash-art DEEPSEEK wordmark,
+  `>_ deepseek_web` tagline, DeepSeek Web Surface / DeepSeek Capabilities /
+  Overlay Contract panel vocabulary, DeepSeek chat labels and return pill.
+- Tighten the terminal density: 12px base type (fluid 12–14px, 15px cap for
+  tall portrait windows), smaller logo cap, and a hidden transcript scrollbar
+  while keeping wheel/keyboard scrolling.
+- Update help overlay and preview copy to DeepSeek terminology and add Figlet
+  3-D font attribution for the wordmark.
+- Extend tests with branding assertions, hidden-scrollbar checks, density
+  assertions and the 1662x1335 desktop viewport (18 viewport sizes total).
+
 ## 0.5.0 — 2026-12-25
 
 - Fix tall/portrait and ultra-wide browser layouts: centre the terminal in a

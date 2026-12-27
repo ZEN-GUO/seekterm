@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.5.0
-// @description  Hermes Agent TUI look for DeepSeek Chat, with KaTeX math
+// @version      0.6.0
+// @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // @match        https://chat.deepseek.com/*
 // @noframes
 // @grant        none
@@ -31,7 +31,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const MAX_TABS = 7;
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -61,12 +61,14 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   };
 
   const LOGO_ART = [
-    '██╗  ██╗███████╗██████╗ ███╗   ███╗███████╗███████╗       █████╗  ██████╗ ███████╗███╗   ██╗████████╗',
-    '██║  ██║██╔════╝██╔══██╗████╗ ████║██╔════╝██╔════╝      ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝',
-    '███████║█████╗  ██████╔╝██╔████╔██║█████╗  ███████╗█████╗███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║   ',
-    '██╔══██║██╔══╝  ██╔══██╗██║╚██╔╝██║██╔══╝  ╚════██║╚════╝██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║   ',
-    '██║  ██║███████╗██║  ██║██║ ╚═╝ ██║███████╗███████║      ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║   ',
-    '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚═╝     ╚═╝╚══════╝╚══════╝      ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   '
+    ' *******   ******** ******** *******   ******** ******** ******** **   **',
+    '/**////** /**///// /**///// /**////** **////// /**///// /**///// /**  **',
+    '/**    /**/**      /**      /**   /**/**       /**      /**      /** **',
+    '/**    /**/******* /******* /******* /*********/******* /******* /****',
+    '/**    /**/**////  /**////  /**////  ////////**/**////  /**////  /**/**',
+    '/**    ** /**      /**      /**             /**/**      /**      /**//**',
+    '/*******  /********/********/**       ******** /********/********/** //**',
+    '///////   //////// //////// //       ////////  //////// //////// //   //'
   ];
 
   const CADUCEUS_ART = [
@@ -87,7 +89,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀'
   ];
 
-  const LOGO_GRADIENT = [C.primary, C.primary, C.accent, C.accent, C.border, C.border];
+  const LOGO_GRADIENT = [C.primary, C.primary, C.accent, C.accent, C.border, C.border, C.muted, C.muted];
   const CADUCEUS_GRADIENT = [
     C.border, C.border, C.accent, C.accent, C.primary, C.primary,
     C.accent, C.accent, C.border, C.border, C.muted, C.muted, C.muted, C.muted, C.muted
@@ -96,7 +98,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const FACES = ['(｡•́︿•̀｡)', '(◔_◔)', '(¬‿¬)', '( •_•)>⌐■-■', '(⌐■_■)', '(´･_･`)', '◉_◉', '(°ロ°)', '( ˘⌣˘)♡', 'ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ'];
   const VERBS = ['pondering', 'contemplating', 'musing', 'cogitating', 'ruminating', 'deliberating', 'mulling', 'reflecting', 'processing', 'reasoning', 'analyzing', 'computing', 'synthesizing', 'formulating', 'brainstorming'];
   const PLACEHOLDERS = [
-    'Ask me anything…',
+    'Message DeepSeek…',
     'Try "explain this codebase"',
     'Try "/help" for commands',
     'Try "refactor the auth module"',
@@ -235,7 +237,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     localRows: [],
     title: '',
     sessionId: '',
-    cwd: '~/deepseek/new',
+    cwd: '~/chat.deepseek.com/new',
     think: null,
     search: null,
     busy: false,
@@ -641,7 +643,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     return {
       title,
       sessionId: id || 'new',
-      cwd: `~/deepseek/${id || 'new'}`
+      cwd: `~/chat.deepseek.com/${id || 'new'}`
     };
   }
 
@@ -902,11 +904,12 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       --error: ${C.error}; --ok: ${C.ok}; --fade: ${C.listFade}; --blue: ${C.shellDollar};
       /* Responsive strategy:
          - component tiers follow terminal columns (Hermes TUI-style)
-         - type is fluid across both axes, with a taller portrait scale
+         - a dense 12px baseline keeps the terminal information density; type grows on large
+           canvases, with a mild taller scale for portrait aspect ratios
          - a 1440px max column keeps line length and proportions sane on ultra-wide screens
          - height queries compact decorative chrome; JS fits the status rule to the measured width */
-      --ui-font: clamp(14px, calc(7.2px + 0.21vw + 0.38vh), 20px);
-      --ui-font: clamp(14px, calc(7.2px + 0.21vw + 0.38dvh), 20px);
+      --ui-font: clamp(12px, calc(5px + 0.18vw + 0.26vh), 14px);
+      --ui-font: clamp(12px, calc(5px + 0.18vw + 0.26dvh), 14px);
       --shell-max: 1440px;
       position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;
       background: var(--bg); color: var(--text);
@@ -931,13 +934,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-tab-add { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 3px 1.2ch 4px; color: var(--accent); cursor: pointer; user-select: none; }
     .ht-tab-add:hover { background: var(--active); }
     .ht-tab-empty { display: inline-flex; align-items: center; padding: 3px 1.2ch 4px; color: var(--muted); flex: 0 0 auto; }
-    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1em 1.86em 0.43em; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overscroll-behavior: contain; }
-    .ht-scroll::-webkit-scrollbar { width: 8px; }
-    .ht-scroll::-webkit-scrollbar-thumb { background: var(--border); border: 2px solid var(--bg); border-radius: 0; }
-    .ht-scroll::-webkit-scrollbar-track { background: transparent; }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1em 1.86em 0.43em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; }
+    .ht-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .ht-stream { min-width: 0; width: 100%; }
     .ht-banner { margin: 0 0 0.71em; }
-    .ht-logo { margin: 0; white-space: pre; overflow: hidden; font-family: inherit; font-size: clamp(8px, calc(0.85vw + 0.35vh), 1em); line-height: 1.06; font-weight: 400; }
+    .ht-logo { margin: 0; white-space: pre; overflow: hidden; font-family: inherit; font-size: clamp(8px, calc(0.85vw + 0.35vh), 1.2em); line-height: 1.06; font-weight: 400; }
     .ht-tagline { color: var(--muted); margin: 0.36em 0 0; white-space: pre-wrap; }
     .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 0.57em; }
     .ht-compact span { color: var(--muted); font-weight: 400; }
@@ -1076,11 +1077,9 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-suggest { left: 16px; right: 16px; }
     }
     @media (max-width: 760px) {
-      .ht-app { --ui-font: 13.5px; }
       .ht-metric-think, .ht-metric-search { display: none; }
     }
     @media (max-width: 600px) {
-      .ht-app { --ui-font: 13px; }
       .ht-logo, .ht-tagline { display: none; }
       .ht-compact { display: block; }
       .ht-panel { padding: 12px; }
@@ -1095,7 +1094,6 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-modal-foot > span:last-child { display: none; }
     }
     @media (max-width: 520px) {
-      .ht-app { --ui-font: 12.5px; }
       .ht-tabs { padding-left: 8px; padding-right: 8px; }
       .ht-scroll { padding-left: 8px; padding-right: 8px; }
       .ht-footer { padding-left: 8px; padding-right: 8px; }
@@ -1113,7 +1111,6 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       .ht-panel-title { white-space: normal; }
     }
     @media (max-width: 390px) {
-      .ht-app { --ui-font: 12px; }
       .ht-metric-time { display: none; }
       .ht-tab-title { max-width: 10ch; }
       .ht-tabs { min-height: 28px; }
@@ -1121,8 +1118,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     }
     @media (min-width: 900px) and (max-aspect-ratio: 3/4) {
       .ht-app {
-        --ui-font: clamp(18px, calc(0.28vw + 0.78vh), 24px);
-        --ui-font: clamp(18px, calc(0.28vw + 0.78dvh), 24px);
+        --ui-font: clamp(13px, calc(0.12vw + 0.52vh), 15px);
+        --ui-font: clamp(13px, calc(0.12vw + 0.52dvh), 15px);
       }
     }
     @media (max-height: 700px) {
@@ -1143,54 +1140,56 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     const logo = htmlLines(LOGO_ART, LOGO_GRADIENT);
     const caduceus = htmlLines(CADUCEUS_ART, CADUCEUS_GRADIENT);
     const toolRows = [
-      ['transcript', 'read the active DeepSeek thread'],
-      ['composer', 'send through the native composer'],
-      ['sessions', 'switch between chats'],
-      ['tabs', 'persistent session strip (Alt+1..7)'],
-      ['attach', 'native picker; /detach clears pending files'],
-      ['think', 'toggle 深度思考 / DeepThink'],
-      ['search', 'toggle 智能搜索 / Smart Search'],
-      ['native', 'Alt+Shift+H original UI'],
-      ['stop', 'interrupt generation']
+      ['thread', 'read the active DeepSeek conversation'],
+      ['composer', 'write through the native DeepSeek input'],
+      ['chats', 'switch between DeepSeek conversations'],
+      ['tabs', 'persistent chat strip (Alt+1..7)'],
+      ['upload', 'native picker; /detach clears pending files'],
+      ['deepThink', 'toggle 深度思考 (R1) / DeepThink'],
+      ['webSearch', 'toggle 联网搜索 / Web Search'],
+      ['native', 'Alt+Shift+H original DeepSeek UI'],
+      ['stop', 'interrupt DeepSeek generation']
     ].map(([k, v]) => `<div class="ht-tool-row"><span class="k">${esc(k)}: </span><span class="v">${esc(v)}</span></div>`).join('');
     const skillRows = [
-      ['markdown', 'tables, nested lists, code'],
-      ['sync', 'live DOM polling + observer'],
-      ['bridge', 'native composer injection']
+      ['markdown', 'headings, tables, nested lists, code'],
+      ['katex', 'inline and display math'],
+      ['reasoning', 'expandable DeepThink trace'],
+      ['upload', 'native attachments mirrored above composer'],
+      ['tabs', 'up to 7 persistent chats']
     ].map(([k, v]) => `<div class="ht-tool-row"><span class="k">${esc(k)}: </span><span class="v">${esc(v)}</span></div>`).join('');
-    const systemText = 'Hermes TUI simulation for DeepSeek Chat. Reads the active conversation, writes through the native composer, mirrors the native DeepThink and Smart Search toggles, shows reasoning, and uses no separate API key.';
+    const systemText = 'DeepSeek web overlay contract: mirror the active conversation; write through the native composer; mirror DeepThink and Web Search; keep native uploads; use no separate API key.';
     return `
       <div class="ht-shell">
-        <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open sessions"></div>
+        <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open chats"></div>
         <div class="ht-scroll" id="ht-scroll" tabindex="-1">
           <div class="ht-stream">
             <div class="ht-banner">
-              <pre class="ht-logo" aria-label="HERMES-AGENT">${logo}</pre>
-              <div class="ht-tagline">☤ Nous Research · Messenger of the Digital Gods</div>
-              <div class="ht-compact">☤ HERMES-AGENT <span>· web harness</span></div>
+              <pre class="ht-logo" aria-label="DEEPSEEK">${logo}</pre>
+              <div class="ht-tagline">&gt;_ deepseek_web // /chat / reason / search / upload - 深度求索</div>
+              <div class="ht-compact">&gt;_ DEEPSEEK <span>// /web_surface</span></div>
             </div>
             <div class="ht-panel" id="ht-panel">
               <div class="ht-hero">
                 <pre class="ht-caduceus" aria-hidden="true">${caduceus}</pre>
-                <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · deepseek.com</span></div>
-                <div class="ht-hero-path"><span id="ht-cwd">~/deepseek/new</span></div>
-                <div class="ht-session"><span>Session: </span><span id="ht-session-id">new</span></div>
+                <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · chat.deepseek.com</span></div>
+                <div class="ht-hero-path"><span id="ht-cwd">~/chat.deepseek.com/new</span></div>
+                <div class="ht-session"><span>Chat: </span><span id="ht-session-id">new</span></div>
               </div>
               <div class="ht-info">
-                <div class="ht-panel-title">Hermes Agent <span class="muted">v${VERSION} · web harness</span></div>
+                <div class="ht-panel-title">DeepSeek Web <span class="muted">v${VERSION} · terminal overlay</span></div>
                 <details class="ht-acc" open>
-                  <summary>Available Tools</summary>
+                  <summary>DeepSeek Web Surface</summary>
                   <div class="ht-acc-body">${toolRows}</div>
                 </details>
                 <details class="ht-acc">
-                  <summary>Available Skills <span class="ht-acc-count">(3)</span> <span class="ht-acc-suffix">in 1 category</span></summary>
+                  <summary>DeepSeek Capabilities <span class="ht-acc-count">(5)</span></summary>
                   <div class="ht-acc-body">${skillRows}</div>
                 </details>
                 <details class="ht-acc">
-                  <summary>System Prompt <span class="ht-acc-count">— ${systemText.length.toLocaleString()} chars</span></summary>
+                  <summary>Overlay Contract <span class="ht-acc-count">— ${systemText.length.toLocaleString()} chars</span></summary>
                   <div class="ht-acc-body"><div class="ht-tool-row"><span class="v">${esc(systemText)}</span></div></div>
                 </details>
-                <div class="ht-panel-summary">9 tools · 3 skills · <span class="muted">/help for commands</span></div>
+                <div class="ht-panel-summary">9 bindings · 5 capabilities · <span class="muted">/help for commands</span></div>
               </div>
             </div>
             <div class="ht-messages" id="ht-messages" aria-live="polite"></div>
@@ -1202,7 +1201,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
           <div class="ht-status" id="ht-status"></div>
           <div class="ht-composer">
             <span class="ht-prompt" aria-hidden="true">❯</span>
-            <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Hermes composer"></textarea>
+            <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="DeepSeek terminal composer"></textarea>
           </div>
         </div>
       </div>
@@ -1228,8 +1227,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     const returnBtn = document.createElement('button');
     returnBtn.type = 'button';
     returnBtn.className = 'ht-return';
-    returnBtn.textContent = '☤ HERMES';
-    returnBtn.title = 'Open Hermes TUI (Alt+Shift+H)';
+    returnBtn.textContent = '>_ DEEPSEEK';
+    returnBtn.title = 'Show DEEPSEEK terminal (Alt+Shift+H)';
     shadow.appendChild(returnBtn);
 
     document.documentElement.appendChild(host);
@@ -1661,7 +1660,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       }
     }));
     openPicker({
-      title: 'Sessions',
+      title: 'Chats',
       placeholder: 'Filter chats…',
       kind: 'sessions',
       items: [
@@ -1718,7 +1717,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         `<span class="ht-tab-x" data-tab-close="${index}" role="button" aria-label="Remove tab" title="Remove tab">×</span>` +
       `</span>`;
     }).join('');
-    const empty = state.tabs.length ? '' : '<span class="ht-tab-empty">no sessions</span>';
+    const empty = state.tabs.length ? '' : '<span class="ht-tab-empty">no chats</span>';
     state.tabsEl.innerHTML = empty + tabs + '<span class="ht-tab-add" id="ht-tab-add" role="button" tabindex="0" title="New chat">[+] new</span>';
     const activeEl = state.tabsEl.querySelector('.ht-tab.active');
     if (activeEl) {
@@ -1824,12 +1823,12 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   function showHelp() {
     state.overlay = { type: 'help' };
     const text =
-`<span class="h">Hermes TUI for DeepSeek — web harness</span>
+`<span class="h">&gt;_ deepseek_web // terminal overlay</span>
 
 <span class="a">Keys</span>
   Ctrl+K        command palette
-  Ctrl+B        sessions (also Ctrl+X, Alt+Shift+S)
-  Alt+1..7      switch persistent session tabs
+  Ctrl+B        chats (also Ctrl+X, Alt+Shift+S)
+  Alt+1..7      switch persistent chat tabs
   Alt+Shift+H   toggle the native DeepSeek UI
   Enter         send / run a command
   Shift+Enter   new line
@@ -1837,23 +1836,22 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
 
 <span class="a">Commands</span>
   /new          start a new conversation
-  /sessions     open the chat picker
+  /sessions     open the DeepSeek chat picker
   /attach       pick files through the native upload control
   /detach       clear pending files from the native composer
   /model        switch Chat / DeepThink mode
   /think        toggle DeepThink
-  /search       toggle Smart Search
+  /search       toggle 联网搜索 / Web Search
   /native       toggle the native DeepSeek UI
   /stop         interrupt the current answer
   /redraw       re-read the transcript now
   /help         this help
-  /quit         hide Hermes and show native DeepSeek
+  /quit         hide the overlay and show native DeepSeek
 
 <span class="a">What it is</span>
-  A visual and interaction simulation of the Hermes Agent TUI. It reads
-  the active DeepSeek conversation and sends through DeepSeek's own composer.
-  DeepThink and Smart Search are read from the native toggles. No separate
-  API key is required.`;
+  A DeepSeek web terminal overlay. It reads the active conversation and
+  sends through DeepSeek's own composer. DeepThink and Web Search are
+  mirrored from the native toggles. No separate API key is required.`;
     const body = `<pre class="ht-help">${text}</pre>`;
     state.overlaysEl.innerHTML = modalShell('Help', '', body);
     const overlay = state.overlaysEl.querySelector('.ht-overlay');
@@ -1873,12 +1871,12 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     { command: '/detach', meta: 'clear pending files from the native composer', run: detachAllFiles },
     { command: '/model', meta: 'switch Chat / DeepThink mode', run: openModelPicker },
     { command: '/think', meta: 'toggle DeepThink', run: () => setDeepThink(!deepseekToggles().thinkOn) },
-    { command: '/search', meta: 'toggle Smart Search', run: toggleSearch },
+    { command: '/search', meta: 'toggle 联网搜索 / Web Search', run: toggleSearch },
     { command: '/native', meta: 'toggle the native DeepSeek UI', run: () => setEnabled(false) },
     { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
     { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
     { command: '/help', meta: 'show keys and commands', run: showHelp },
-    { command: '/quit', meta: 'hide Hermes and show native DeepSeek', run: () => setEnabled(false) }
+    { command: '/quit', meta: 'hide overlay and show native DeepSeek', run: () => setEnabled(false) }
   ];
 
   function runCommand(text) {
