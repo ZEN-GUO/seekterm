@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.9.0)
+## Current scope (v0.10.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -32,7 +32,7 @@ is the main variant; the ChatGPT version is archived at
   session picker remains the full list of links DeepSeek has loaded.
 - **Chats** — `Ctrl+B` or `Ctrl+X` opens the terminal-style switcher, built from the native sidebar
   links that are currently rendered. The current chat is marked. No paging is done.
-- **Interface** — `D33P/SEEK_AGENT` option-A block wordmark, `>_ d33p_s33k // beneath the
+- **Interface** — `D33P/S33K` block wordmark, `>_ d33p_s33k // beneath the
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
   Matrix / Overlay Concordat sections, English-only top chrome, caduceus panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
@@ -42,7 +42,7 @@ is the main variant; the ChatGPT version is archived at
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
   ultra-wide screens; all text, headings and controls use one fixed **12px / 1.4** terminal cell.
   Window size changes the number of visible columns/rows and the shell, never the type size. Below
-  920px the wide D33P/SEEK_AGENT wordmark collapses to the compact brand; short windows compact or
+  600px the D33P/S33K wordmark collapses to the compact brand; short windows compact or
   hide decorative chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard
   scrolling still works. The status rule
   measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
@@ -58,13 +58,16 @@ queries for the surrounding layout:
 - **One terminal cell** — all interface text, headings, metadata and controls share one
   `12px` font size and a `1.4` line height. Type does not scale with the window; a larger window
   reveals more rows, not larger glyphs. The ASCII wordmark uses the same cell size at desktop and
-  falls back to the compact text brand below 920px.
-- **Matched mono fonts, embedded** — Latin uses **JetBrains Mono NL** (Regular/Bold); Chinese uses
-  **Noto Sans Mono CJK SC** (Regular/Bold, GB2312 plus UI-symbol subset); Braille/box/kaomoji
-  fallbacks use a DejaVu Sans Mono symbol subset. All are inlined as WOFF2 in the built script, so
-  they load without network or local installation. Characters outside the CJK subset fall back to
-  the local mono stack (`Source Han Mono SC`, `Sarasa Mono SC`, `WenQuanYi Zen Hei Mono`, and
-  similar). Ligatures/contextual alternates are disabled and numerals are tabular.
+  falls back to the compact text brand below 600px.
+- **OS-native mono fonts, almost nothing embedded** — Latin prefers `ui-monospace`, SF Mono,
+  Menlo, Monaco (macOS) and Consolas/Cascadia Mono (Windows). Chinese prefers optional Sarasa Mono
+  SC, Noto Sans Mono CJK SC or Source Han Mono SC, then NSimSun (Windows) and PingFang SC/Hiragino
+  Sans GB/STHeiti/Songti SC (macOS); Microsoft YaHei, SimSun and generic `monospace` are
+  last-resort fallbacks. The only embedded face is a 5.7 KB DejaVu Sans Mono symbol subset
+  (`HTMonoSymbols`) for Braille, box-drawing and kaomoji glyphs that the OS faces may lack.
+  macOS has no preinstalled Chinese *mono-labelled* font; PingFang SC still gives Chinese
+  full-width uniform glyphs, and installing Sarasa/Noto Mono upgrades it. Ligatures/contextual
+  alternates are disabled and numerals are tabular.
 - **Measure, not just width** — above 1440px the terminal column stays centred at 1440px rather than
   stretching code and prose into 2500px+ lines.
 - **Height media queries** — short windows (`max-height: 700px`) use a compact
@@ -128,9 +131,9 @@ The test chats used for this pass are synthetic and safe to inspect:
   short-landscape and phone aspect ratios, including 1440x2560, 2560x1440, 3840x2160, 1080x1920,
   1024x1366, 1920x1080, 1662x1335, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
   app/scroll/message/status/panel overflow, footer visibility, active-tab visibility, shell
-  centring, fixed-cell font/line-height expectations, palette geometry and the multi-tab strip after
-  a reload.
-- **Live resize proof** — v0.9.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
+  centring, fixed-cell font/line-height and OS font-stack expectations, palette geometry and the
+  multi-tab strip after a reload.
+- **Live resize proof** — v0.10.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
   and 2560x1440. Both layouts retain the 12px cell: 1440x2560 uses the full 1440px shell, while
   2560x1440 keeps a centred 1440px shell. The test chats retained the three benign tabs and
   rendered KaTeX with zero `.katex-error` nodes.
@@ -152,11 +155,11 @@ The test chats used for this pass are synthetic and safe to inspect:
 ## Files
 
 - `hermes-tui.user.js` — generated installable Tampermonkey userscript (`@match
-  https://chat.deepseek.com/*`). It is self-contained and embeds KaTeX runtime/fonts.
+  https://chat.deepseek.com/*`). It is self-contained and embeds the KaTeX runtime/fonts.
 - `src/hermes-tui.user.js` — editable source; this is the file to edit. `scripts/build.mjs` injects
-  KaTeX and the embedded font faces before creating the installable file.
-- `assets/fonts/` — WOFF2 terminal fonts (JetBrains Mono NL, Noto Sans Mono CJK SC subset,
-  DejaVu symbol fallback), subset charset inputs and license copies; see its `README.md`.
+  KaTeX and the tiny symbol fallback before creating the installable file.
+- `assets/fonts/` — DejaVu symbol fallback, its glyph input and license, plus the documented
+  Windows/macOS font-fallback strategy; see its `README.md`.
 - `preview.html` — offline mock with native classes for reasoning, complex Markdown, toggles,
   send/stop icon swap, KaTeX fixtures, a file-picker simulation and local fake streaming. It loads
   the same generated userscript.
@@ -169,7 +172,7 @@ The test chats used for this pass are synthetic and safe to inspect:
 - `live-markdown.png` / `live-markdown-top.png` — live complex Markdown test.
 - `live-attachment.png` — live file upload test.
 - `live-katex.png` — live DeepSeek display/inline math test.
-- `live-1440x2560.png` / `live-2560x1440.png` — live v0.9.0 portrait/wide resize proof.
+- `live-1440x2560.png` / `live-2560x1440.png` — live v0.10.0 portrait/wide resize proof.
 
 ## Preview / install
 
@@ -216,9 +219,9 @@ running a build first.
 ## Known limits for this pass
 
 - Images inside assistant Markdown are not rendered; they are skipped.
-- The Latin/CJK faces are embedded (JetBrains Mono NL full Latin; Noto Sans Mono CJK SC GB2312
-  subset); rare Chinese characters outside GB2312 fall back to locally installed mono CJK faces.
-  The built userscript is roughly 4 MB because it carries these WOFF2 faces and KaTeX.
+- Typography relies on OS fonts (Consolas + NSimSun on Windows; SF Mono/Menlo + PingFang SC on
+  macOS). Only a 5.7 KB symbol fallback is embedded; rare CJK or a stripped-down OS font set can
+  fall back to generic `monospace`. macOS has no preinstalled Chinese mono-labelled face.
 - File attachments show name/type/size only; there is no in-terminal preview or download.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
@@ -228,6 +231,5 @@ running a build first.
   control, the overlay reports a warning instead of silently falling back.
 
 The caduceus art, TUI palette and panel vocabulary come from Hermes Agent v1.1.1 for visual
-reference; the `D33P/SEEK_AGENT` wordmark follows option A in
-[`../research/deepseek-ascii-lab/index.html`](../../research/deepseek-ascii-lab/index.html). This is an
-independent, unaffiliated personal experiment.
+reference; the `D33P/S33K` block wordmark is user-provided. This is an independent, unaffiliated
+personal experiment.

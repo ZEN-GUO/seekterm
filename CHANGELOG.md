@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 — 2026-12-26
+
+- Drop the large embedded Latin and CJK fonts. Typography now prefers fonts
+  that ship with Windows and macOS: SF Mono/Menlo/Monaco plus Consolas/Cascadia
+  Mono for Latin, and optional Sarasa/Noto/Source Han Mono followed by NSimSun
+  (Windows) or PingFang SC/Hiragino/STHeiti/Songti (macOS) for Chinese.
+- Keep only a 5.7 KB DejaVu Sans Mono symbol subset embedded for
+  Braille/box/kaomoji fallback; the built userscript returns to roughly 740 KB.
+- Replace the wordmark with the user-supplied D33P/S33K block art, and move
+  the compact-brand breakpoint from 920px to 600px to match the narrower art.
+- Update tests to assert the OS font stack, the single embedded symbol face,
+  the small build size and the new wordmark.
 ## 0.9.0 — 2026-12-26
 
 - Embed terminal fonts in the userscript so rendering does not depend on local

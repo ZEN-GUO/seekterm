@@ -63,6 +63,8 @@ function startServer(root) {
 test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 }, async () => {
   const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
   const katexPkg = JSON.parse(await readFile(path.join(ROOT, 'node_modules', 'katex', 'package.json'), 'utf8'));
+  const builtSize = (await readFile(path.join(ROOT, 'deepseek', 'hermes-tui.user.js'))).length;
+  assert.ok(builtSize < 1_000_000, 'built script should not embed large fonts');
   const executablePath = chromePath();
   assert.ok(executablePath, 'no Chrome binary found (set CHROME_PATH to run the browser tests)');
 
@@ -134,7 +136,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(intro.version, pkg.version);
     assert.equal(intro.katexVersion, katexPkg.version);
     assert.match(intro.summary || '', /9 bindings · 5 faculties/);
-    assert.equal(intro.logoLabel, 'D33P/SEEK_AGENT');
+    assert.equal(intro.logoLabel, 'D33P/S33K');
     assert.match(intro.tagline, /d33p_s33k/);
     assert.match(intro.tagline, /probability_surface/);
     assert.match(intro.tagline, /latent_abyss/);
@@ -152,32 +154,35 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(intro.font, 12, 'terminal text should use one fixed 12px cell');
     assert.equal(intro.logoFont, '12px', 'ASCII art should use the same cell size at desktop');
     assert.ok(Math.abs(intro.lineHeight - 16.8) < 0.01, 'terminal rows should share a 1.4 line height');
-    assert.match(intro.fontFamily, /JetBrains Mono NL/);
-    assert.match(intro.fontFamily, /Noto Sans Mono CJK SC/);
-    assert.match(intro.fontFamily, /HTMonoLatin/);
-    assert.match(intro.fontFamily, /HTMonoCJK/);
+    assert.match(intro.fontFamily, /Menlo/);
+    assert.match(intro.fontFamily, /Consolas/);
+    assert.match(intro.fontFamily, /NSimSun/);
+    assert.match(intro.fontFamily, /PingFang SC/);
+    assert.match(intro.fontFamily, /HTMonoSymbols/);
+    assert.ok(!intro.fontFamily.includes('JetBrains Mono'), 'large Latin fonts should not be embedded');
+    assert.ok(!intro.fontFamily.includes('HTMonoLatin'), 'large Latin font face should not be embedded');
+    assert.ok(!intro.fontFamily.includes('HTMonoCJK'), 'large CJK font face should not be embedded');
     assert.ok(intro.typography.length >= 8);
     for (const sample of intro.typography) {
       assert.equal(sample.fontSize, '12px', `${sample.selector}: non-terminal font size`);
       assert.equal(sample.lineHeight, '16.8px', `${sample.selector}: non-terminal line height`);
     }
     const embeddedFonts = await page.evaluate(async () => {
-      const probes = [
-        ['400 12px "HTMonoLatin"', 'DEEPSEEK'],
-        ['700 12px "HTMonoLatin"', 'DEEPSEEK'],
-        ['400 12px "HTMonoCJK"', '深度求索'],
-        ['700 12px "HTMonoCJK"', '深度求索'],
-        ['400 12px "HTMonoSymbols"', '\u2800\u2801\u2803']
-      ];
+      const probes = [['400 12px "HTMonoSymbols"', '\u2800\u2801\u2803']];
       await Promise.all(probes.map(([spec, text]) => document.fonts.load(spec, text)));
+      const names = [...new Set(
+        [...document.fonts]
+          .map((face) => face.family.replace(/["']/g, ''))
+          .filter((name) => name.startsWith('HTMono'))
+      )].sort();
       return {
         hasStyle: Boolean(document.getElementById('hermes-tui-font-faces')),
-        faces: [...document.fonts].filter((face) => face.family.replace(/["']/g, '').startsWith('HTMono')).length,
+        names,
         checks: Object.fromEntries(probes.map(([spec]) => [spec, document.fonts.check(spec)]))
       };
     });
     assert.ok(embeddedFonts.hasStyle, 'embedded font @font-face style should be injected');
-    assert.ok(embeddedFonts.faces >= 5, 'embedded Latin/CJK/symbol font faces should be registered');
+    assert.deepEqual(embeddedFonts.names, ['HTMonoSymbols'], 'only the small symbol fallback should be embedded');
     for (const [spec, loaded] of Object.entries(embeddedFonts.checks)) {
       assert.ok(loaded, `embedded font not loaded: ${spec}`);
     }

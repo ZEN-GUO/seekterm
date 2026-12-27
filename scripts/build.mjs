@@ -6,7 +6,7 @@
  * history noise. This script inlines:
  *   - katex.min.js (runtime)
  *   - katex.min.css (only woff2 fonts, embedded as data: URIs)
- *   - terminal typography WOFF2 faces (Latin, CJK subset and symbols)
+ *   - the tiny DejaVu symbol fallback face (Braille/box/kaomoji)
  * into the deliverable userscript.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -22,10 +22,6 @@ const FONT_DIR = path.join(ROOT, 'deepseek', 'assets', 'fonts');
 const CHECK = process.argv.includes('--check');
 
 const FONT_FACES = [
-  ['HTMonoLatin', 'jetbrains-mono-nl-regular.woff2', '400'],
-  ['HTMonoLatin', 'jetbrains-mono-nl-bold.woff2', '700'],
-  ['HTMonoCJK', 'noto-sans-mono-cjk-sc-regular.woff2', '400'],
-  ['HTMonoCJK', 'noto-sans-mono-cjk-sc-bold.woff2', '700'],
   ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400']
 ];
 
@@ -124,6 +120,7 @@ const withFonts = build.replace('/* __HERMES_FONT_CSS__ */ \'\'', () => JSON.str
 assert(withFonts !== build, 'terminal font CSS replacement did not change the source');
 assert(!withFonts.includes('__HERMES_FONT_CSS__'), 'embedded font marker remains in the build');
 const builtScript = withFonts;
+const fontFaceLabel = `${FONT_FACES.length} embedded font face${FONT_FACES.length === 1 ? '' : 's'}`;
 
 // KaTeX's UMD loader attaches itself to `self.katex`.
 assert(/e\.katex=t\(\)/.test(katexJs), 'unexpected KaTeX UMD loader shape');
@@ -136,7 +133,7 @@ if (CHECK) {
   if (current !== builtScript) {
     fail(`build output is stale: ${path.relative(ROOT, OUTPUT)} — run \`npm run build\``);
   }
-  console.log(`check: ${path.relative(ROOT, OUTPUT)} is current (KaTeX ${katexPkg.version}, ${FONT_FACES.length} embedded font faces)`);
+  console.log(`check: ${path.relative(ROOT, OUTPUT)} is current (KaTeX ${katexPkg.version}, ${fontFaceLabel})`);
   process.exit(0);
 }
 
@@ -144,5 +141,5 @@ await writeFile(OUTPUT, builtScript, 'utf8');
 const bytes = Buffer.byteLength(builtScript, 'utf8');
 console.log(
   `built ${path.relative(ROOT, OUTPUT)} · ${bytes.toLocaleString()} bytes · ` +
-  `Hermes TUI ${projectPkg.version} · KaTeX ${katexPkg.version} · ${FONT_FACES.length} embedded font faces`
+  `Hermes TUI ${projectPkg.version} · KaTeX ${katexPkg.version} · ${fontFaceLabel}`
 );

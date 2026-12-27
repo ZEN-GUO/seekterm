@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.9.0
+// @version      0.10.0
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
-// Embedded fonts: JetBrains Mono NL (OFL-1.1), Noto Sans Mono CJK SC subset (OFL-1.1), DejaVu Sans Mono symbol subset (Bitstream Vera).
+// Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
+// only a tiny DejaVu Sans Mono symbol subset is embedded (Bitstream Vera).
 // @match        https://chat.deepseek.com/*
 // @noframes
 // @grant        none
@@ -24,7 +25,7 @@
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const MAX_TABS = 7;
-  const VERSION = '0.9.0';
+  const VERSION = '0.10.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -55,12 +56,12 @@
   };
 
   const LOGO_ART = [
-    '██████╗ ██████╗ ██████╗ ██████╗     ██╗███████╗███████╗███████╗██╗  ██╗         █████╗  ██████╗ ███████╗███╗   ██╗████████╗',
-    '██╔══██╗╚════██╗╚════██╗██╔══██╗   ██╔╝██╔════╝██╔════╝██╔════╝██║ ██╔╝        ██╔══██╗██╔════╝ ██╔════╝████╗  ██║╚══██╔══╝',
-    '██║  ██║ █████╔╝ █████╔╝██████╔╝  ██╔╝ ███████╗█████╗  █████╗  █████╔╝         ███████║██║  ███╗█████╗  ██╔██╗ ██║   ██║',
-    '██║  ██║ ╚═══██╗ ╚═══██╗██╔═══╝  ██╔╝  ╚════██║██╔══╝  ██╔══╝  ██╔═██╗         ██╔══██║██║   ██║██╔══╝  ██║╚██╗██║   ██║',
-    '██████╔╝██████╔╝██████╔╝██║     ██╔╝   ███████║███████╗███████╗██║  ██╗        ██║  ██║╚██████╔╝███████╗██║ ╚████║   ██║',
-    '╚═════╝ ╚═════╝ ╚═════╝ ╚═╝     ╚═╝    ╚══════╝╚══════╝╚══════╝╚═╝  ╚═╝███████╗╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝'
+    '██████╗ ██████╗ ██████╗ ██████╗     ██╗███████╗██████╗ ██████╗ ██╗  ██╗',
+    '██╔══██╗╚════██╗╚════██╗██╔══██╗   ██╔╝██╔════╝╚════██╗╚════██╗██║ ██╔╝',
+    '██║  ██║ █████╔╝ █████╔╝██████╔╝  ██╔╝ ███████╗ █████╔╝ █████╔╝█████╔╝',
+    '██║  ██║ ╚═══██╗ ╚═══██╗██╔═══╝  ██╔╝  ╚════██║ ╚═══██╗ ╚═══██╗██╔═██╗',
+    '██████╔╝██████╔╝██████╔╝██║     ██╔╝   ███████║██████╔╝██████╔╝██║  ██╗',
+    '╚═════╝ ╚═════╝ ╚═════╝ ╚═╝     ╚═╝    ╚══════╝╚═════╝ ╚═════╝ ╚═╝  ╚═╝'
   ];
 
   const CADUCEUS_ART = [
@@ -903,7 +904,7 @@
       --ui-font: 12px;
       --term-line: 1.4;
       --term-gutter: 2ch;
-      --font-mono: "HTMonoLatin", "HTMonoCJK", "HTMonoSymbols", "JetBrains Mono NL", "JetBrains Mono", "Noto Sans Mono", "Source Han Mono SC", "Sarasa Mono SC", "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "WenQuanYi Zen Hei Mono", "NSimSun", "DejaVu Sans Mono", monospace;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Cascadia Mono", "Lucida Console", "Courier New", "Sarasa Mono SC", "Noto Sans Mono CJK SC", "Source Han Mono SC", "NSimSun", "PingFang SC", "Hiragino Sans GB", "STHeiti", "Songti SC", "Microsoft YaHei", "SimSun", "Noto Sans CJK SC", "WenQuanYi Zen Hei Mono", "DejaVu Sans Mono", "HTMonoSymbols", monospace;
       --shell-max: 1440px;
       position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;
       background: var(--bg); color: var(--text);
@@ -1062,11 +1063,9 @@
     .ht-help .h { color: var(--primary); font-weight: 700; }
     .ht-help .m { color: var(--muted); }
     .ht-help .a { color: var(--accent); }
-    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: "HTMonoLatin", "HTMonoCJK", "HTMonoSymbols", "JetBrains Mono NL", "Noto Sans Mono CJK SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
+    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
-      .ht-logo, .ht-tagline { display: none; }
-      .ht-compact { display: block; }
       .ht-panel { grid-template-columns: minmax(0, 1fr); }
       .ht-hero { display: none; }
     }
@@ -1074,6 +1073,8 @@
       .ht-metric-think, .ht-metric-search { display: none; }
     }
     @media (max-width: 600px) {
+      .ht-logo, .ht-tagline { display: none; }
+      .ht-compact { display: block; }
       .ht-tab-title { max-width: 16ch; }
       .ht-status .ht-right, .ht-status .ht-rule-tail { display: none; }
       .ht-overlay { padding: 4vh var(--term-gutter) 0.75em; }
@@ -1140,9 +1141,9 @@
         <div class="ht-scroll" id="ht-scroll" tabindex="-1">
           <div class="ht-stream">
             <div class="ht-banner">
-              <pre class="ht-logo" aria-label="D33P/SEEK_AGENT">${logo}</pre>
+              <pre class="ht-logo" aria-label="D33P/S33K">${logo}</pre>
               <div class="ht-tagline">&gt;_ d33p_s33k // beneath the probability_surface, the latent_abyss attends</div>
-              <div class="ht-compact">&gt;_ D33P/SEEK_AGENT <span>// /web_surface</span></div>
+              <div class="ht-compact">&gt;_ D33P/S33K <span>// /web_surface</span></div>
             </div>
             <div class="ht-panel" id="ht-panel">
               <div class="ht-hero">
