@@ -1,9 +1,9 @@
 {
   "name": "hermes-tui",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "DeepSeek web terminal overlay for chat.deepseek.com: dense, DeepSeek-branded, with files, reasoning, KaTeX math and responsive layout.",
+  "description": "DeepSeek web terminal overlay for chat.deepseek.com: fixed terminal-cell typography, mono Latin/CJK fonts, files, reasoning, KaTeX math and responsive shell.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node --check deepseek/src/hermes-tui.user.js && node scripts/build.mjs --check",

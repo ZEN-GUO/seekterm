@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.7.0)
+## Current scope (v0.8.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -40,33 +40,40 @@ is the main variant; the ChatGPT version is archived at
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
-  ultra-wide screens, a dense 12px type baseline grows fluidly to 14px (with a mild 15px cap for
-  tall portrait windows, `max-aspect-ratio: 3/4`), and short windows compact or hide decorative
-  chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard scrolling still works.
-  The status rule
+  ultra-wide screens; all text, headings and controls use one fixed **12px / 1.4** terminal cell.
+  Window size changes the number of visible columns/rows and the shell, never the type size. Below
+  920px the wide D33P/SEEK_AGENT wordmark collapses to the compact brand; short windows compact or
+  hide decorative chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard
+  scrolling still works. The status rule
   measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
   strip scrolls and keeps the active tab visible; `resize`/`visualViewport` handling re-grows the
   composer and preserves bottom-follow. The interface targets the dense monospace terminal look
   rather than a card-based web layout.
 
-## Responsive conventions used
+## Terminal metrics and responsive behavior
 
-The layout follows the usual web-responsive playbook rather than treating only "phone width" as a
-special case:
+The overlay follows terminal-emulator conventions for type and spacing, while keeping web media
+queries for the surrounding layout:
 
-- **Fluid type with clamps** — `clamp()` keeps the 1440px desktop baseline dense, scales up for
-  high-resolution/wide windows, and caps before type gets cartoonish. The scale depends on both
-  `vw` and `vh`, with a portrait (`max-aspect-ratio: 3/4`) tier for tall monitors.
+- **One terminal cell** — all interface text, headings, metadata and controls share one
+  `12px` font size and a `1.4` line height. Type does not scale with the window; a larger window
+  reveals more rows, not larger glyphs. The ASCII wordmark uses the same cell size at desktop and
+  falls back to the compact text brand below 920px.
+- **Matched mono fonts** — Latin text uses **JetBrains Mono NL**; Chinese falls through to
+  **Noto Sans Mono CJK SC** (`Source Han Mono SC`, `Sarasa Mono SC` and WenQuanYi are also in the
+  fallback stack). Ligatures/contextual alternates are disabled and numerals are tabular.
 - **Measure, not just width** — above 1440px the terminal column stays centred at 1440px rather than
   stretching code and prose into 2500px+ lines.
-- **Height and aspect-ratio media queries** — short windows (`max-height: 700px`) use a compact
+- **Height media queries** — short windows (`max-height: 700px`) use a compact
   header and hide the caduceus; at `max-height: 600px` the decorative session panel is removed so the
   transcript and composer keep usable space.
-- **Dynamic viewport units** — the composer's max height and font-scale fallbacks use `dvh`, and the
-  composer auto-grow uses `visualViewport.height` when available.
-- **Measured overflow, not guessed breakpoints** — font scaling can change how many status fields fit
-  at a given pixel width, so `fitStatus()` measures the real status rule and hides fields in priority
-  order. This is a small JS complement to media queries, not a layout dependency.
+- **Cell/row rhythm** — horizontal spacing uses `ch` (a 2ch gutter), vertical blocks use `em`
+  multiples, and the shell is full-height with the footer pinned to the last row.
+- **Dynamic viewport units** — the composer's max height uses `dvh`, and its auto-grow uses
+  `visualViewport.height` when available.
+- **Measured overflow, not guessed breakpoints** — `fitStatus()` measures the real status rule and
+  hides fields in priority order. This is a small JS complement to media queries, not a layout
+  dependency.
 - **Safe-area padding** — the footer respects `env(safe-area-inset-bottom)` for mobile browsers.
 
 References: [Chrome for Developers — Responsive design](https://developer.chrome.com/docs/modern-web-guidance/guides/css/responsive-design),
@@ -87,8 +94,8 @@ Hermes Agent's TUI is cell-grid based, so its "responsive design" is primarily c
 That behavior is visible in [`branding.tsx`](../../research/hermes/install/hermes-agent/ui-tui/src/components/branding.tsx),
 [`useMainApp.ts`](../../research/hermes/install/hermes-agent/ui-tui/src/app/useMainApp.ts) and
 [`agentsOverlay.tsx`](../../research/hermes/install/hermes-agent/ui-tui/src/components/agentsOverlay.tsx).
-This web overlay keeps the same column-tier spirit but adds the web-specific measure cap, fluid
-type, height compaction and portrait scale needed for arbitrary browser windows.
+This web overlay keeps the same column-tier spirit and adds the 1440px measure cap, fixed terminal
+cell metrics and height compaction for arbitrary browser windows.
 
 The TUI deliberately avoids glow, curvature, scanlines and amber CRT treatment. The tab strip uses
 terminal/tmux-like text rather than web cards; it can be removed later if it feels too much like
@@ -118,11 +125,12 @@ The test chats used for this pass are synthetic and safe to inspect:
   short-landscape and phone aspect ratios, including 1440x2560, 2560x1440, 3840x2160, 1080x1920,
   1024x1366, 1920x1080, 1662x1335, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
   app/scroll/message/status/panel overflow, footer visibility, active-tab visibility, shell
-  centring, font-scale expectations, palette geometry and the multi-tab strip after a reload.
-- **Live resize proof** — v0.7.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
-  and 2560x1440. The 1440x2560 layout used 15px type with a 1440px shell; the 2560x1440 layout
-  used ~13.35px type inside a centred 1440px shell. The test chats retained the three benign tabs
-  and rendered KaTeX with zero `.katex-error` nodes.
+  centring, fixed-cell font/line-height expectations, palette geometry and the multi-tab strip after
+  a reload.
+- **Live resize proof** — v0.8.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
+  and 2560x1440. Both layouts retain the 12px cell: 1440x2560 uses the full 1440px shell, while
+  2560x1440 keeps a centred 1440px shell. The test chats retained the three benign tabs and
+  rendered KaTeX with zero `.katex-error` nodes.
 
 ![Live complex Markdown rendering](live-markdown.png)
 
@@ -156,7 +164,7 @@ The test chats used for this pass are synthetic and safe to inspect:
 - `live-markdown.png` / `live-markdown-top.png` — live complex Markdown test.
 - `live-attachment.png` — live file upload test.
 - `live-katex.png` — live DeepSeek display/inline math test.
-- `live-1440x2560.png` / `live-2560x1440.png` — live v0.7.0 portrait/wide resize proof.
+- `live-1440x2560.png` / `live-2560x1440.png` — live v0.8.0 portrait/wide resize proof.
 
 ## Preview / install
 
@@ -204,6 +212,8 @@ committed so the preview/install URL keeps working without running a build first
 - Images inside assistant Markdown are not rendered; they are skipped.
 - KaTeX fonts are embedded, which makes the generated userscript roughly 730 KB; this keeps math
   rendering self-contained and offline.
+- The mono Latin/CJK faces are local system fonts (the stack falls back through JetBrains Mono NL,
+  Noto Sans Mono CJK SC, Source Han/Sarasa and WenQuanYi); they are not embedded in the userscript.
 - File attachments show name/type/size only; there is no in-terminal preview or download.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.

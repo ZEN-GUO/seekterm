@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.0 — 2026-12-26
+
+- Replace the fluid viewport font scale with terminal-emulator cell metrics:
+  one fixed 12px font, 1.4 line height, 2ch gutter and `ch`/`em` spacing
+  throughout the chrome and transcript. The wordmark uses the same cell at
+  desktop and collapses to the compact brand below 920px.
+- Set an explicit mono font stack: JetBrains Mono NL for Latin and Noto Sans
+  Mono CJK SC (with Source Han/Sarasa/WenQuanYi fallbacks) for Chinese.
+  Disable ligatures/contextual alternates/kerning and use tabular numerals.
+- Remove all smaller web-style meta sizes from thinking, code headers,
+  attachments, modal hints and modal footers, and normalize line heights.
+- Update tests to assert the fixed 12px/16.8px cell across sampled UI
+  elements, the Latinate/CJK font stack and the new spacing.
+
 ## 0.7.0 — 2026-12-26
 
 - Replace the top wordmark with option A (`D33P/SEEK_AGENT`) from

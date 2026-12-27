@@ -87,6 +87,20 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
 
     const intro = await page.evaluate(() => {
       const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const app = root.querySelector('.ht-app');
+      const typographySelectors = [
+        '.ht-tagline', '.ht-panel-title', '.ht-tool-row', '.ht-acc-count', '.ht-panel-summary',
+        '.ht-body p', '.ht-body h2', '.ht-body h3', '.ht-think-meta', '.ht-think-body',
+        '.ht-code-head', '.ht-code pre', '.ht-tab', '.ht-tab-title', '.ht-status',
+        '.ht-footer', '#ht-input', '.ht-attachments'
+      ];
+      const typography = typographySelectors.flatMap((selector) =>
+        [...root.querySelectorAll(selector)].slice(0, 2).map((element) => ({
+          selector,
+          fontSize: getComputedStyle(element).fontSize,
+          lineHeight: getComputedStyle(element).lineHeight
+        }))
+      );
       return {
         version: window.__hermesTui.version,
         katexVersion: window.__hermesTui.katexVersion,
@@ -99,7 +113,11 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         panelText: root.querySelector('#ht-panel')?.innerText || '',
         overlayText: root.querySelector('.ht-app')?.innerText || '',
         scrollbar: getComputedStyle(root.querySelector('#ht-scroll')).scrollbarWidth,
-        font: parseFloat(getComputedStyle(root.querySelector('.ht-app')).fontSize),
+        font: parseFloat(getComputedStyle(app).fontSize),
+        logoFont: getComputedStyle(root.querySelector('.ht-logo')).fontSize,
+        lineHeight: parseFloat(getComputedStyle(app).lineHeight),
+        fontFamily: getComputedStyle(app).fontFamily,
+        typography,
         think: root.querySelectorAll('#ht-messages .ht-think').length,
         katex: root.querySelectorAll('#ht-messages .katex').length,
         displayMath: root.querySelectorAll('#ht-messages .ht-math-display').length,
@@ -131,7 +149,16 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     }
     assert.ok(!/[\u4e00-\u9fff]/.test(intro.tagline + intro.panelText + intro.logoText), 'top TUI labels should be English');
     assert.equal(intro.scrollbar, 'none', 'transcript scrollbar should be hidden');
-    assert.ok(intro.font >= 11.9 && intro.font <= 12.5, 'desktop baseline should be dense 12px type');
+    assert.equal(intro.font, 12, 'terminal text should use one fixed 12px cell');
+    assert.equal(intro.logoFont, '12px', 'ASCII art should use the same cell size at desktop');
+    assert.ok(Math.abs(intro.lineHeight - 16.8) < 0.01, 'terminal rows should share a 1.4 line height');
+    assert.match(intro.fontFamily, /JetBrains Mono NL/);
+    assert.match(intro.fontFamily, /Noto Sans Mono CJK SC/);
+    assert.ok(intro.typography.length >= 8);
+    for (const sample of intro.typography) {
+      assert.equal(sample.fontSize, '12px', `${sample.selector}: non-terminal font size`);
+      assert.equal(sample.lineHeight, '16.8px', `${sample.selector}: non-terminal line height`);
+    }
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');
     assert.ok(intro.displayMath >= 1, 'display math wrapper should render');
@@ -235,13 +262,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       if (width > 1440) {
         assert.ok(Math.abs((metrics.shell[0] + metrics.shell[1]) / 2 - width / 2) <= 2, `${width}: shell is not centered`);
       }
-      assert.ok(metrics.font >= 11.9 && metrics.font <= 15.1, `${width}x${height}: type should stay dense`);
+      assert.equal(metrics.font, 12, `${width}x${height}: the terminal cell must stay 12px`);
       if (metrics.logo[2] !== 'none') assert.ok(metrics.logo[0] <= metrics.logo[1] + 1, `${width}: logo overflow`);
-      if (width === 1440 && height === 2560) assert.ok(metrics.font >= 14.8, 'tall portrait should use the mild portrait scale');
-      if (width === 2560 && height === 1440) assert.ok(metrics.font >= 13, 'wide desktop should use the fluid type scale');
-      if (width === 3840 && height === 2160) assert.ok(metrics.font >= 13.9, '4K should use the capped fluid type scale');
-      if (width === 1440 && height === 1000) assert.ok(metrics.font <= 12.5, 'desktop baseline should remain dense');
-      if (width === 320 && height === 568) assert.ok(metrics.font <= 12.5, 'phone should use compact type');
       if (height <= 600) {
         assert.equal(metrics.panelDisplay, 'none', `${width}x${height}: low-height layout should drop the panel`);
       } else if (height >= 768) {
