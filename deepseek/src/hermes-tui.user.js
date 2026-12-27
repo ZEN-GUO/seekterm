@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.8.0
+// @version      0.9.0
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
+// Embedded fonts: JetBrains Mono NL (OFL-1.1), Noto Sans Mono CJK SC subset (OFL-1.1), DejaVu Sans Mono symbol subset (Bitstream Vera).
 // @match        https://chat.deepseek.com/*
 // @noframes
 // @grant        none
@@ -23,10 +24,11 @@
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const MAX_TABS = 7;
-  const VERSION = '0.8.0';
+  const VERSION = '0.9.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
+  const EMBEDDED_FONT_CSS = /* __HERMES_FONT_CSS__ */ '';
   const MATH_TOKEN_RE = /⟦math:([DI]):([A-Za-z0-9+/=]+)⟧/g;
 
   const C = {
@@ -901,7 +903,7 @@
       --ui-font: 12px;
       --term-line: 1.4;
       --term-gutter: 2ch;
-      --font-mono: "JetBrains Mono NL", "JetBrains Mono", "Noto Sans Mono", "Source Han Mono SC", "Sarasa Mono SC", "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "WenQuanYi Zen Hei Mono", "NSimSun", "DejaVu Sans Mono", monospace;
+      --font-mono: "HTMonoLatin", "HTMonoCJK", "HTMonoSymbols", "JetBrains Mono NL", "JetBrains Mono", "Noto Sans Mono", "Source Han Mono SC", "Sarasa Mono SC", "Noto Sans Mono CJK SC", "Noto Sans Mono CJK TC", "WenQuanYi Zen Hei Mono", "NSimSun", "DejaVu Sans Mono", monospace;
       --shell-max: 1440px;
       position: fixed; inset: 0; z-index: 2147483647; pointer-events: auto;
       background: var(--bg); color: var(--text);
@@ -1060,7 +1062,7 @@
     .ht-help .h { color: var(--primary); font-weight: 700; }
     .ht-help .m { color: var(--muted); }
     .ht-help .a { color: var(--accent); }
-    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: "JetBrains Mono NL", "JetBrains Mono", "Noto Sans Mono CJK SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
+    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: "HTMonoLatin", "HTMonoCJK", "HTMonoSymbols", "JetBrains Mono NL", "Noto Sans Mono CJK SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
       .ht-logo, .ht-tagline { display: none; }
@@ -1206,6 +1208,10 @@
     shadow.appendChild(returnBtn);
 
     document.documentElement.appendChild(host);
+    const fontStyle = document.createElement('style');
+    fontStyle.id = 'hermes-tui-font-faces';
+    fontStyle.textContent = EMBEDDED_FONT_CSS;
+    (document.head || document.documentElement).appendChild(fontStyle);
     const pageStyle = document.createElement('style');
     pageStyle.id = 'hermes-tui-page-style';
     pageStyle.textContent = 'html.hermes-tui-on, html.hermes-tui-on body { overflow: hidden !important; overscroll-behavior: none !important; }';

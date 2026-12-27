@@ -6,6 +6,7 @@
  * history noise. This script inlines:
  *   - katex.min.js (runtime)
  *   - katex.min.css (only woff2 fonts, embedded as data: URIs)
+ *   - terminal typography WOFF2 faces (Latin, CJK subset and symbols)
  * into the deliverable userscript.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -17,7 +18,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = path.join(ROOT, 'deepseek', 'src', 'hermes-tui.user.js');
 const OUTPUT = path.join(ROOT, 'deepseek', 'hermes-tui.user.js');
 const KATEX_DIST = path.join(ROOT, 'node_modules', 'katex', 'dist');
+const FONT_DIR = path.join(ROOT, 'deepseek', 'assets', 'fonts');
 const CHECK = process.argv.includes('--check');
+
+const FONT_FACES = [
+  ['HTMonoLatin', 'jetbrains-mono-nl-regular.woff2', '400'],
+  ['HTMonoLatin', 'jetbrains-mono-nl-bold.woff2', '700'],
+  ['HTMonoCJK', 'noto-sans-mono-cjk-sc-regular.woff2', '400'],
+  ['HTMonoCJK', 'noto-sans-mono-cjk-sc-bold.woff2', '700'],
+  ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400']
+];
 
 function fail(message) {
   console.error(`build: ${message}`);
@@ -40,6 +50,7 @@ assert(headerVersion === projectPkg.version, `@version ${headerVersion} != packa
 assert(codeVersion === projectPkg.version, `VERSION ${codeVersion} != package.json ${projectPkg.version}`);
 assert(source.includes('@match        https://chat.deepseek.com/*'), 'source userscript is missing DeepSeek @match');
 assert(source.includes('/* __HERMES_KATEX_RUNTIME__ */'), 'source userscript is missing the KaTeX runtime marker');
+assert(source.includes('/* __HERMES_FONT_CSS__ */ \'\''), 'source userscript is missing the embedded font marker');
 
 async function inlineKatexCss(css, fontsDir) {
   const faces = [...css.matchAll(/@font-face\s*\{([^{}]+)\}/g)];
@@ -94,6 +105,26 @@ const katexBlock = [
 const build = source.replace('/* __HERMES_KATEX_RUNTIME__ */', () => katexBlock);
 assert(build !== source, 'KaTeX runtime replacement did not change the source');
 
+async function inlineTerminalFonts() {
+  const fontCss = [];
+  for (const [family, file, weight] of FONT_FACES) {
+    const fontPath = path.join(FONT_DIR, file);
+    assert(existsSync(fontPath), `missing terminal font: ${file}`);
+    const data = await readFile(fontPath);
+    fontCss.push(
+      `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};` +
+      `font-display:swap;src:url(data:font/woff2;base64,${data.toString('base64')}) format("woff2");}`
+    );
+  }
+  return fontCss.join('\n');
+}
+
+const fontCss = await inlineTerminalFonts();
+const withFonts = build.replace('/* __HERMES_FONT_CSS__ */ \'\'', () => JSON.stringify(fontCss));
+assert(withFonts !== build, 'terminal font CSS replacement did not change the source');
+assert(!withFonts.includes('__HERMES_FONT_CSS__'), 'embedded font marker remains in the build');
+const builtScript = withFonts;
+
 // KaTeX's UMD loader attaches itself to `self.katex`.
 assert(/e\.katex=t\(\)/.test(katexJs), 'unexpected KaTeX UMD loader shape');
 
@@ -102,16 +133,16 @@ if (CHECK) {
   try {
     current = await readFile(OUTPUT, 'utf8');
   } catch (_) {}
-  if (current !== build) {
+  if (current !== builtScript) {
     fail(`build output is stale: ${path.relative(ROOT, OUTPUT)} — run \`npm run build\``);
   }
-  console.log(`check: ${path.relative(ROOT, OUTPUT)} is current (KaTeX ${katexPkg.version})`);
+  console.log(`check: ${path.relative(ROOT, OUTPUT)} is current (KaTeX ${katexPkg.version}, ${FONT_FACES.length} embedded font faces)`);
   process.exit(0);
 }
 
-await writeFile(OUTPUT, build, 'utf8');
-const bytes = Buffer.byteLength(build, 'utf8');
+await writeFile(OUTPUT, builtScript, 'utf8');
+const bytes = Buffer.byteLength(builtScript, 'utf8');
 console.log(
   `built ${path.relative(ROOT, OUTPUT)} · ${bytes.toLocaleString()} bytes · ` +
-  `Hermes TUI ${projectPkg.version} · KaTeX ${katexPkg.version}`
+  `Hermes TUI ${projectPkg.version} · KaTeX ${katexPkg.version} · ${FONT_FACES.length} embedded font faces`
 );

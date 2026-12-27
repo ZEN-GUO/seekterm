@@ -154,10 +154,32 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.ok(Math.abs(intro.lineHeight - 16.8) < 0.01, 'terminal rows should share a 1.4 line height');
     assert.match(intro.fontFamily, /JetBrains Mono NL/);
     assert.match(intro.fontFamily, /Noto Sans Mono CJK SC/);
+    assert.match(intro.fontFamily, /HTMonoLatin/);
+    assert.match(intro.fontFamily, /HTMonoCJK/);
     assert.ok(intro.typography.length >= 8);
     for (const sample of intro.typography) {
       assert.equal(sample.fontSize, '12px', `${sample.selector}: non-terminal font size`);
       assert.equal(sample.lineHeight, '16.8px', `${sample.selector}: non-terminal line height`);
+    }
+    const embeddedFonts = await page.evaluate(async () => {
+      const probes = [
+        ['400 12px "HTMonoLatin"', 'DEEPSEEK'],
+        ['700 12px "HTMonoLatin"', 'DEEPSEEK'],
+        ['400 12px "HTMonoCJK"', '深度求索'],
+        ['700 12px "HTMonoCJK"', '深度求索'],
+        ['400 12px "HTMonoSymbols"', '\u2800\u2801\u2803']
+      ];
+      await Promise.all(probes.map(([spec, text]) => document.fonts.load(spec, text)));
+      return {
+        hasStyle: Boolean(document.getElementById('hermes-tui-font-faces')),
+        faces: [...document.fonts].filter((face) => face.family.replace(/["']/g, '').startsWith('HTMono')).length,
+        checks: Object.fromEntries(probes.map(([spec]) => [spec, document.fonts.check(spec)]))
+      };
+    });
+    assert.ok(embeddedFonts.hasStyle, 'embedded font @font-face style should be injected');
+    assert.ok(embeddedFonts.faces >= 5, 'embedded Latin/CJK/symbol font faces should be registered');
+    for (const [spec, loaded] of Object.entries(embeddedFonts.checks)) {
+      assert.ok(loaded, `embedded font not loaded: ${spec}`);
     }
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');

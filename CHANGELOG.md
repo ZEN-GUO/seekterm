@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 — 2026-12-26
+
+- Embed terminal fonts in the userscript so rendering does not depend on local
+  installation or network: JetBrains Mono NL Regular/Bold (Latin),
+  Noto Sans Mono CJK SC Regular/Bold (GB2312 plus overlay-symbol subset), and
+  a DejaVu Sans Mono symbol subset for Braille/box/kaomoji fallback.
+- Inject the five document-level `@font-face` rules from the build; keep the
+  system mono stack as the fallback for rare CJK characters outside GB2312.
+- Add font asset provenance, subset charset files and OFL/Bitstream Vera
+  license copies under `deepseek/assets/fonts/`.
+- Extend tests to force-load and verify all five embedded font faces.
+
 ## 0.8.0 — 2026-12-26
 
 - Replace the fluid viewport font scale with terminal-emulator cell metrics:
