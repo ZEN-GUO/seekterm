@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.11.3 — 2026-12-26
+
+- Keep one blank character row above and below every whale-art style while
+  maintaining the same panel size and label position between styles.
+
+## 0.11.2 — 2026-12-26
+
+- Trim the universally empty top and bottom rows from all whale-art styles,
+  bringing the chat label upward while keeping its position stable.
+
+## 0.11.1 — 2026-12-26
+
+- Keep the whale-art area and the chat label stationary when switching styles,
+  while sizing and centering all four artworks consistently.
+
+## 0.11.0 — 2026-12-26
+
+- Replace the session-panel caduceus with a rotating whale character; ANSI Block
+  Art is the default. Switch with `/art`, `/art-ansi`, `/art-inverted`,
+  `/art-braille`, or `/art-color`. The choice is saved in browser localStorage.
+- Pre-render 72 frames per style into the installable userscript, so the live
+  overlay needs neither WebGL nor a network connection to show the art. Respect
+  reduced-motion and skip animation while the artwork or overlay is hidden.
+- Save the original caduceus separately, and embed a small Braille font subset
+  so its cells line up across platforms. Add browser coverage for each option.
+
 ## 0.10.0 — 2026-12-26
 
 - Drop the large embedded Latin and CJK fonts. Typography now prefers fonts

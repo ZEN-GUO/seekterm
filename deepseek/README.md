@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.10.0)
+## Current scope (v0.11.3)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -32,9 +32,21 @@ is the main variant; the ChatGPT version is archived at
   session picker remains the full list of links DeepSeek has loaded.
 - **Chats** — `Ctrl+B` or `Ctrl+X` opens the terminal-style switcher, built from the native sidebar
   links that are currently rendered. The current chat is marked. No paging is done.
+- **Whale character art** — the session-panel hero shows a rotating whale character.
+  `/art` opens a style picker; `/art-ansi` (default), `/art-inverted`, `/art-braille`
+  and `/art-color` select a style directly. The selection persists locally. The three
+  monochrome styles use the overlay accent; the color style retains its colors.
+  The artwork is centered in a fixed-size area so switching styles does not move
+  the chat label below it. The
+  72-frame animation is embedded in the generated script (42 × 30 cells for
+  monochrome, 60 × 42 for color), with no runtime WebGL or
+  network request. Reduced-motion displays a still frame; animation is skipped when
+  the art is off-screen or the native UI is shown. As with the old caduceus, the hero
+  is hidden at widths ≤920px and heights ≤700px. The original art is preserved at
+  [`assets/whale/caduceus.txt`](assets/whale/caduceus.txt).
 - **Interface** — `D33P/S33K` block wordmark, `>_ d33p_s33k // beneath the
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
-  Matrix / Overlay Concordat sections, English-only top chrome, caduceus panel, palette, rule/status
+  Matrix / Overlay Concordat sections, English-only top chrome, whale-art panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
   `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/help`, `/quit`, and native
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
@@ -53,7 +65,7 @@ is the main variant; the ChatGPT version is archived at
   branch and stored in `localStorage`.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
-  ultra-wide screens; all text, headings and controls use one fixed **12px / 1.4** terminal cell.
+  ultra-wide screens; all interface text, headings and controls use one fixed **12px / 1.4** terminal cell; the decorative art is scaled to fit the panel.
   Window size changes the number of visible columns/rows and the shell, never the type size. Below
   600px the D33P/S33K wordmark collapses to the compact brand; short windows compact or
   hide decorative chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard
@@ -76,15 +88,16 @@ queries for the surrounding layout:
   Menlo, Monaco (macOS) and Consolas/Cascadia Mono (Windows). Chinese prefers optional Sarasa Mono
   SC, Noto Sans Mono CJK SC or Source Han Mono SC, then NSimSun (Windows) and PingFang SC/Hiragino
   Sans GB/STHeiti/Songti SC (macOS); Microsoft YaHei, SimSun and generic `monospace` are
-  last-resort fallbacks. The only embedded face is a 5.7 KB DejaVu Sans Mono symbol subset
-  (`HTMonoSymbols`) for Braille, box-drawing and kaomoji glyphs that the OS faces may lack.
+  last-resort fallbacks. An embedded 5.7 KB DejaVu Sans Mono symbol subset
+  (`HTMonoSymbols`) covers box-drawing and kaomoji glyphs. Dedicated DejaVu
+  subsets keep the whale ASCII/block and Braille cells uniform across platforms.
   macOS has no preinstalled Chinese *mono-labelled* font; PingFang SC still gives Chinese
   full-width uniform glyphs, and installing Sarasa/Noto Mono upgrades it. Ligatures/contextual
   alternates are disabled and numerals are tabular.
 - **Measure, not just width** — above 1440px the terminal column stays centred at 1440px rather than
   stretching code and prose into 2500px+ lines.
 - **Height media queries** — short windows (`max-height: 700px`) use a compact
-  header and hide the caduceus; at `max-height: 600px` the decorative session panel is removed so the
+  header and hide the hero art; at `max-height: 600px` the decorative session panel is removed so the
   transcript and composer keep usable space.
 - **Cell/row rhythm** — horizontal spacing uses `ch` (a 2ch gutter), vertical blocks use `em`
   multiples, and the shell is full-height with the footer pinned to the last row.
@@ -234,7 +247,7 @@ running a build first.
 
 - Images inside assistant Markdown are not rendered; they are skipped.
 - Typography relies on OS fonts (Consolas + NSimSun on Windows; SF Mono/Menlo + PingFang SC on
-  macOS). Only a 5.7 KB symbol fallback is embedded; rare CJK or a stripped-down OS font set can
+  macOS). The embedded subsets cover only symbols and whale art; rare CJK or a stripped-down OS font set can
   fall back to generic `monospace`. macOS has no preinstalled Chinese mono-labelled face.
 - File attachments show name/type/size only; there is no in-terminal preview or download.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).

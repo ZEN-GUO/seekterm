@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.10.0
+// @version      0.11.3
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
-// only a tiny DejaVu Sans Mono symbol subset is embedded (Bitstream Vera).
+// tiny DejaVu symbol, whale and Braille subsets are embedded (Bitstream Vera).
 // @match        https://chat.deepseek.com/*
 // @noframes
 // @grant        none
@@ -25,8 +25,16 @@
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const STORE_BLOCKS = 'hermesTui.blocks.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
+  const WHALE_STYLE_KEY = 'hermesTui.deepseek.whaleStyle.v1';
+  const WHALE_FRAMES = /* __HERMES_WHALE_FRAMES__ */ null;
+  const WHALE_STYLES = { ansi: 'ANSI Block Art', inverted: 'Inverted ASCII Art', braille: 'Braille Art', color: 'Color' };
+  const WHALE_DEFAULT = 'ansi';
+  const WHALE_PERIOD_MS = 12000;
+  // Crop only shared empty rows, leaving one blank row at each edge.
+  const WHALE_MONO_CROP_ROWS = 3;
+  const WHALE_COLOR_CROP_ROWS = 4;
   const MAX_TABS = 7;
-  const VERSION = '0.10.0';
+  const VERSION = '0.11.3';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -65,30 +73,7 @@
     '╚═════╝ ╚═════╝ ╚═════╝ ╚═╝     ╚═╝    ╚══════╝╚═════╝ ╚═════╝ ╚═╝  ╚═╝'
   ];
 
-  const CADUCEUS_ART = [
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⡀⠀⣀⣀⠀⢀⣀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣇⠸⣿⣿⠇⣸⣿⣿⣷⣦⣄⡀⠀⠀⠀⠀⠀⠀',
-    '⠀⢀⣠⣴⣶⠿⠋⣩⡿⣿⡿⠻⣿⡇⢠⡄⢸⣿⠟⢿⣿⢿⣍⠙⠿⣶⣦⣄⡀⠀',
-    '⠀⠀⠉⠉⠁⠶⠟⠋⠀⠉⠀⢀⣈⣁⡈⢁⣈⣁⡀⠀⠉⠀⠙⠻⠶⠈⠉⠉⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣿⡿⠛⢁⡈⠛⢿⣿⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠿⣿⣦⣤⣈⠁⢠⣴⣿⠿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠉⠻⢿⣿⣦⡉⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠘⢷⣦⣈⠛⠃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣴⠦⠈⠙⠿⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣤⡈⠁⢤⣿⠇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠉⠛⠷⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣀⠑⢶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠁⢰⡆⠈⡿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠳⠈⣡⠞⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
-    '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀'
-  ];
-
   const LOGO_GRADIENT = ['#4D6BFE', '#4D6BFE', '#7690FF', '#7690FF', '#A5B5FF', '#A5B5FF'];
-  const CADUCEUS_GRADIENT = [
-    C.border, C.border, C.accent, C.accent, C.primary, C.primary,
-    C.accent, C.accent, C.border, C.border, C.muted, C.muted, C.muted, C.muted, C.muted
-  ];
-
   const FACES = ['(｡•́︿•̀｡)', '(◔_◔)', '(¬‿¬)', '( •_•)>⌐■-■', '(⌐■_■)', '(´･_･`)', '◉_◉', '(°ロ°)', '( ˘⌣˘)♡', 'ヽ(>∀<☆)☆', '٩(๑❛ᴗ❛๑)۶', '(⊙_⊙)', '(¬_¬)', '( ͡° ͜ʖ ͡°)', 'ಠ_ಠ'];
   const VERBS = ['pondering', 'contemplating', 'musing', 'cogitating', 'ruminating', 'deliberating', 'mulling', 'reflecting', 'processing', 'reasoning', 'analyzing', 'computing', 'synthesizing', 'formulating', 'brainstorming'];
   const PLACEHOLDERS = [
@@ -204,6 +189,14 @@
     } catch (_) {}
   }
 
+  function loadWhaleStyle() {
+    try {
+      const stored = localStorage.getItem(WHALE_STYLE_KEY);
+      if (Object.prototype.hasOwnProperty.call(WHALE_STYLES, stored)) return stored;
+    } catch (_) {}
+    return WHALE_DEFAULT;
+  }
+
   // ── State ────────────────────────────────────────────────────────────
   const state = {
     enabled: localStorage.getItem(STORE_ENABLED) !== '0',
@@ -221,6 +214,10 @@
     inputEl: null,
     statusEl: null,
     panelEls: {},
+    whaleStyle: loadWhaleStyle(),
+    whaleEl: null,
+    whaleFrame: -1,
+    whaleEpoch: 0,
     tabs: loadTabs(),
     tabsEl: null,
     tabsSig: '',
@@ -1276,7 +1273,10 @@
     .ht-compact span { color: var(--muted); font-weight: 400; }
     .ht-panel { border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
     .ht-hero { min-width: 0; }
-    .ht-caduceus { margin: 0; white-space: pre; font-family: inherit; font-size: 1em; line-height: 1.06; overflow: hidden; }
+    .ht-whale-frame { height: 18.72em; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .ht-whale-art { flex: none; margin: 0; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: 0.78em; line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
+    .ht-whale-art[data-style="color"] { font-size: 0.5505882353em; }
+    .ht-whale-art[data-style="braille"] { font-family: "HTWhaleBraille", monospace; transform: scaleX(0.822); }
     .ht-hero-model { margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-hero-model .muted, .ht-muted { color: var(--muted); }
     .ht-hero-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1370,7 +1370,7 @@
     #ht-input::selection { background: var(--selection); color: var(--text); }
     .ht-suggest { position: absolute; left: var(--term-gutter); right: var(--term-gutter); bottom: 100%; margin-bottom: 0.1em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 0.25em 0; max-height: 42vh; max-height: 42dvh; overflow: auto; z-index: 3; }
     .ht-suggest[hidden] { display: none; }
-    .ht-suggest-row { display: grid; grid-template-columns: 2ch 11ch minmax(0, 1fr); gap: 1ch; padding: 0.2em 0.75em; cursor: pointer; align-items: baseline; }
+    .ht-suggest-row { display: grid; grid-template-columns: 2ch 15ch minmax(0, 1fr); gap: 1ch; padding: 0.2em 0.75em; cursor: pointer; align-items: baseline; }
     .ht-suggest-row.selected { background: var(--active); }
     .ht-suggest-row .marker, .ht-row .marker { font-family: var(--glyph-font); }
     .ht-suggest-row .cmd { color: var(--label); }
@@ -1424,7 +1424,7 @@
       .ht-status .ht-metric-model { display: none; }
       .ht-overlay { padding: 3vh var(--term-gutter) 0.5em; }
       .ht-row { padding-left: 1em; padding-right: 1em; grid-template-columns: 1.5ch minmax(8ch, 12ch) minmax(0, 1fr); }
-      .ht-suggest-row { grid-template-columns: 1.5ch 9ch minmax(0, 1fr); }
+      .ht-suggest-row { grid-template-columns: 1.5ch 14ch minmax(0, 1fr); }
       .ht-modal-head { padding: 0.5em 0.75em 0.4em; }
       .ht-modal-input { padding: 0.5em 0.75em; }
       .ht-modal-foot { padding: 0.4em 0.75em; }
@@ -1451,7 +1451,6 @@
 
   function buildStaticMarkup() {
     const logo = htmlLines(LOGO_ART, LOGO_GRADIENT);
-    const caduceus = htmlLines(CADUCEUS_ART, CADUCEUS_GRADIENT);
     const toolRows = [
       ['thread', 'attend to the active DeepSeek conversation'],
       ['composer', 'ingress through the native DeepSeek textarea'],
@@ -1483,7 +1482,7 @@
             </div>
             <div class="ht-panel" id="ht-panel">
               <div class="ht-hero">
-                <pre class="ht-caduceus" aria-hidden="true">${caduceus}</pre>
+                <div class="ht-whale-frame"><pre id="ht-whale-art" class="ht-whale-art" aria-label="Rotating whale character art"></pre></div>
                 <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · chat.deepseek.com</span></div>
                 <div class="ht-hero-path"><span id="ht-cwd">~/chat.deepseek.com/new</span></div>
                 <div class="ht-session"><span>Chat: </span><span id="ht-session-id">new</span></div>
@@ -1570,7 +1569,11 @@
     state.panelEls.cwd = app.querySelector('#ht-cwd');
     state.panelEls.session = app.querySelector('#ht-session-id');
     state.panelEls.model = app.querySelector('#ht-model-name');
+    state.whaleEl = app.querySelector('#ht-whale-art');
+    state.whaleEpoch = performance.now();
     state.built = true;
+    renderWhale(0);
+    window.setInterval(tickWhale, 160);
 
     state.inputEl.placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)];
     state.inputEl.addEventListener('keydown', onComposerKeydown);
@@ -1655,6 +1658,7 @@
     if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
     if (state.enabled) {
       scheduleRefresh(0);
+      tickWhale();
       if (!silent) window.setTimeout(focusComposer, 30);
     } else {
       closeOverlay();
@@ -2111,6 +2115,74 @@
     window.setTimeout(() => refresh(true), 160);
   }
 
+  // The frames were rendered offline from the credited 3D model. The built
+  // userscript uses no WebGL, remote requests or model downloads at runtime.
+  const WHALE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  function renderWhale(index) {
+    if (!state.whaleEl || !WHALE_FRAMES || !WHALE_FRAMES.frames.length) return;
+    const frame = WHALE_FRAMES.frames[index % WHALE_FRAMES.frames.length];
+    state.whaleFrame = index;
+    state.whaleEl.dataset.style = state.whaleStyle;
+    state.whaleEl.dataset.frame = String(index);
+    if (state.whaleStyle !== 'color') {
+      const rows = frame[state.whaleStyle].split('\n').slice(WHALE_MONO_CROP_ROWS, -WHALE_MONO_CROP_ROWS);
+      const text = rows.join('\n');
+      state.whaleEl.textContent = state.whaleStyle === 'braille' ? text.replace(/ /g, '⠀') : text;
+      return;
+    }
+    const glyphRows = frame.color.split('\n').slice(WHALE_COLOR_CROP_ROWS, -WHALE_COLOR_CROP_ROWS);
+    const colorRows = frame.rgb.split('\n').slice(WHALE_COLOR_CROP_ROWS, -WHALE_COLOR_CROP_ROWS);
+    let html = '';
+    for (let y = 0; y < glyphRows.length; y++) {
+      let previous = '', run = '';
+      const flush = () => {
+        if (run) html += previous ? `<span style="color:#${previous}">${esc(run)}</span>` : esc(run);
+        run = '';
+      };
+      for (let x = 0; x < glyphRows[y].length; x++) {
+        const glyph = glyphRows[y][x];
+        let color = '';
+        if (glyph !== ' ') {
+          const code = (WHALE_ALPHABET.indexOf(colorRows[y][x * 2]) << 6) | WHALE_ALPHABET.indexOf(colorRows[y][x * 2 + 1]);
+          color = ((code >> 8) & 15).toString(16) + ((code >> 4) & 15).toString(16) + (code & 15).toString(16);
+        }
+        if (color !== previous) { flush(); previous = color; }
+        run += glyph;
+      }
+      flush();
+      if (y < glyphRows.length - 1) html += '\n';
+    }
+    state.whaleEl.innerHTML = html;
+  }
+
+  function tickWhale() {
+    if (!state.enabled || !state.whaleEl || document.hidden || !WHALE_FRAMES) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rect = state.whaleEl.getBoundingClientRect();
+    const view = state.scrollEl.getBoundingClientRect();
+    if (!rect.width || !rect.height || rect.bottom < view.top || rect.top > view.bottom) return;
+    const index = reduced ? 0 : Math.floor((performance.now() - state.whaleEpoch) / WHALE_PERIOD_MS * WHALE_FRAMES.frames.length) % WHALE_FRAMES.frames.length;
+    if (index !== state.whaleFrame) renderWhale(index);
+  }
+
+  function setWhaleStyle(style) {
+    if (!Object.prototype.hasOwnProperty.call(WHALE_STYLES, style)) return;
+    state.whaleStyle = style;
+    try { localStorage.setItem(WHALE_STYLE_KEY, style); } catch (_) {}
+    renderWhale(Math.max(0, state.whaleFrame));
+    addLocal('whale art: ' + WHALE_STYLES[style], 'ok');
+  }
+
+  function openWhalePicker() {
+    const items = Object.entries(WHALE_STYLES).map(([key, label]) => ({
+      label,
+      meta: (key === state.whaleStyle ? 'current · ' : '') + '/art-' + key,
+      search: label + ' ' + key,
+      run: () => setWhaleStyle(key)
+    }));
+    openPicker({ title: 'Whale Art', placeholder: 'Filter art styles…', kind: 'palette', items, onPick: item => item.run() });
+  }
+
   function openModelPicker() {
     const current = deepseekToggles();
     const items = [
@@ -2164,6 +2236,11 @@
   /sessions     open the DeepSeek chat picker
   /attach       pick files through the native upload control
   /detach       clear pending files from the native composer
+  /art          choose whale character art
+  /art-ansi     ANSI Block Art (default)
+  /art-inverted Inverted ASCII Art
+  /art-braille  Braille Art
+  /art-color    original color art
   /model        switch Chat / DeepThink mode
   /think        toggle DeepThink
   /search       toggle Web Search
@@ -2195,6 +2272,11 @@
     { command: '/sessions', meta: 'show recent chats', run: openSessions },
     { command: '/attach', meta: 'pick files through the native upload control', run: openAttachPicker },
     { command: '/detach', meta: 'clear pending files from the native composer', run: detachAllFiles },
+    { command: '/art', meta: 'choose rotating whale art', run: openWhalePicker },
+    { command: '/art-ansi', meta: 'ANSI Block Art', run: () => setWhaleStyle('ansi') },
+    { command: '/art-inverted', meta: 'Inverted ASCII Art', run: () => setWhaleStyle('inverted') },
+    { command: '/art-braille', meta: 'Braille Art', run: () => setWhaleStyle('braille') },
+    { command: '/art-color', meta: 'original color art', run: () => setWhaleStyle('color') },
     { command: '/model', meta: 'switch Chat / DeepThink mode', run: openModelPicker },
     { command: '/think', meta: 'toggle DeepThink', run: () => setDeepThink(!deepseekToggles().thinkOn) },
     { command: '/search', meta: 'toggle Web Search', run: toggleSearch },
