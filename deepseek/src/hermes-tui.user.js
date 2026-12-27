@@ -921,8 +921,8 @@
 
   // ── Chromatic transcript layer ───────────────────────────────────────
   // Adapted from the local chromatic prototype: the existing DOM keeps the
-  // transcript layout, while a Canvas supplies sparse 3x3 cells / bars only
-  // for #ht-messages. The top chrome, substrate panel and footer stay untouched.
+  // transcript layout, while a Canvas replaces the live answer with sparse
+  // blocks. The top chrome, substrate panel and footer stay untouched.
   function installChromaticLayer() {
     let palette = [];
     let opacityLevels = CHROMATIC_DEFAULT_OPACITY_LEVELS;
@@ -940,6 +940,7 @@
     const gapFor = (size) => Math.sqrt(16 / size);
     const lineRadius = 1;
     const excluded = 'button, input, textarea, select, option, script, style, svg, canvas, .ht-glyph, .katex, [contenteditable]:not([contenteditable="false"]), [aria-hidden="true"]';
+    const blockSelector = 'p, li, .ht-list-item, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, .ht-body';
     const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
     const root = state.messagesEl;
     const canvas = document.createElement('canvas');
@@ -1028,15 +1029,15 @@
       ctx.fillStyle = color;
       ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
     }
-    function drawGlyph(text, rect, dpr, gridSize) {
+    function drawGlyph(text, rect, dpr, gridSize, squareMode) {
       const seed = hash(text), gap = gapFor(gridSize);
       const y = rect.top + (rect.height - gridSize) / 2;
-      if (WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
+      if (squareMode || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
         const n = random(seed);
-        const size = Math.max(0, gridSize - gap);
+        const size = Math.max(0, Math.min(rect.width, gridSize) - gap);
         rectangle(
-          rect.left + (rect.width - gridSize) / 2 + gap / 2,
-          y + gap / 2,
+          rect.left + (rect.width - size) / 2,
+          rect.top + (rect.height - size) / 2,
           size,
           size,
           palette[n % palette.length],
@@ -1129,6 +1130,9 @@
       const left = firstRect.left - gridSize * 1.05;
       return { text, gridSize, clip, rect: { left, right: left + width, width, top: firstRect.top, bottom: firstRect.bottom, height: firstRect.height } };
     }
+    function glyphBlock(el, fallback) {
+      return (el.closest && el.closest(blockSelector)) || fallback || el;
+    }
     function shiftRect(rect, dx, dy) {
       return { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy, width: rect.width, height: rect.height };
     }
@@ -1174,7 +1178,7 @@
           ctx.beginPath();
           ctx.roundRect(lineClip.left * dpr, lineClip.top * dpr, (lineClip.right - lineClip.left) * dpr, (lineClip.bottom - lineClip.top) * dpr, Math.min(lineRadius, (lineClip.bottom - lineClip.top) / 2, (lineClip.right - lineClip.left) / 2) * dpr);
           ctx.clip();
-          drawGlyph(item.text, rect, dpr, item.gridSize);
+          drawGlyph(item.text, rect, dpr, item.gridSize, item.square);
           ctx.restore();
         }
       }
@@ -1221,6 +1225,9 @@
           rect: marker.rect,
           clip: marker.clip,
           gridSize: marker.gridSize,
+          block: li,
+          marker: true,
+          wide: false,
           sortTop: marker.rect.top,
           sortLeft: marker.rect.left,
           bottom: marker.rect.bottom,
@@ -1240,6 +1247,7 @@
         const clip = localBounds(parent, target);
         if (!clip) continue;
         const gridSize = parseFloat(getComputedStyle(parent).fontSize) || 16;
+        const block = glyphBlock(parent, target);
         for (const part of parts(node.nodeValue)) {
           if (/^[\s\u200b\ufeff]+$/u.test(part.text)) continue;
           range.setStart(node, part.index);
@@ -1252,6 +1260,9 @@
               rect,
               clip,
               gridSize,
+              block,
+              marker: false,
+              wide: WIDE_GLYPH_RE.test(part.text) || rect.width >= gridSize * .75,
               sortTop: rect.top,
               sortLeft: rect.left,
               bottom: rect.bottom,
@@ -1268,6 +1279,16 @@
         const rect = katexRect(el);
         if (rect.width <= 0 || rect.height <= 0) continue;
         items.push(katexItem(el, rect, clip, targetFontSize, seq++));
+      }
+
+      // A block that mixes wide glyphs with Latin text uses one shape family:
+      // all of its glyphs are squares. Purely Latin blocks keep their bars.
+      const wideBlocks = new Set();
+      for (const item of items) {
+        if (item.type === 'glyph' && !item.marker && item.wide) wideBlocks.add(item.block);
+      }
+      for (const item of items) {
+        if (item.type === 'glyph') item.square = item.wide || wideBlocks.has(item.block);
       }
 
       // Reading order for the block stream is visual order. This also puts

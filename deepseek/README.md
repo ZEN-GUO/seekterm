@@ -59,9 +59,11 @@ is the main variant; the ChatGPT version is archived at
 - **Chromatic streaming blocks (experimental)** — `/blocks` toggles the Canvas layer adapted from
   `../chromatic/engine.js`. It is not a permanent block mode: during the current assistant answer's
   stream, only that answer's `.ht-body` is replaced by sparse blocks and the live answer is clipped
-  to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each; Latin
-  and narrow characters remain half-width bars. Wide-glyph selection uses Unicode rather than font
-  metrics, so mixed Chinese/English paragraphs keep a stable classification. Message glyphs
+  to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each. A text
+  block that contains any wide glyph renders all of its glyphs as squares (Latin letters use
+  smaller squares), so mixed Chinese/English paragraphs no longer interleave squares and bars;
+  purely Latin blocks keep half-width bars. Wide-glyph selection uses Unicode rather than font
+  metrics, so the block classification is stable across fonts. Message glyphs
   (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
   Blocks are revealed in reading order at a fixed **48 glyphs/second** ceiling. If the model
   finishes first, the queued blocks keep flowing; after the queue drains and a short hold, all
