@@ -41,6 +41,28 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // Crop only shared empty rows, leaving one blank row at each edge.
   const WHALE_MONO_CROP_ROWS = 3;
   const WHALE_COLOR_CROP_ROWS = 4;
+  // Color-block templates from the project-level chromatic-palettes.md.
+  const CHROMATIC_PALETTE_KEY = 'hermesTui.chromaticPalette.v1';
+  const CHROMATIC_DEFAULT_PALETTE = 'cmyk';
+  const CHROMATIC_DEFAULT_OPACITY_LEVELS = [0.13, 0.3, 0.55, 0.8, 1.0];
+  const CHROMATIC_PALETTES = [
+    { id: "abyss", name: "Abyss", palette: ["#3048D9", "#4D6BFE", "#648FFF", "#39BFFF", "#42E8E0", "#8370FF", "#B5C7FF"] },
+    { id: "spectral", name: "Spectral", palette: ["#FF4365", "#FF914D", "#FFE45E", "#A4F65B", "#36E8BD", "#38BDF8", "#6565FF", "#BE69FF", "#F472D0"] },
+    { id: "chromatic-aberration", name: "Chromatic Aberration", palette: ["#FF304F", "#35F078", "#4068FF", "#00DDEB", "#E640FF"] },
+    { id: "bioluminescence", name: "Bioluminescence", palette: ["#12536B", "#197F91", "#21ADAA", "#40DBC4", "#8DF5DC", "#C7FFEB"] },
+    { id: "ultraviolet", name: "Ultraviolet", palette: ["#4D6BFE", "#6551EA", "#965CFF", "#C36AFF", "#F16BC6", "#FF84AE", "#C0AAFF"] },
+    { id: "ion", name: "Ion", palette: ["#3158EE", "#4D6BFE", "#55B9FF", "#9BCEFF", "#E18B28", "#FFC247", "#FFE5A0"] },
+    { id: "cmyk", name: "CMYK", palette: ["#00CFE8", "#F02E9D", "#F2E94E", "#ECEFF4"] },
+    { id: "prism", name: "Prism", palette: ["#F38BA8", "#FAB387", "#F9E2AF", "#A6E3A1", "#94E2D5", "#89DCEB", "#89B4FA", "#B4BEFE", "#CBA6F7"] },
+    { id: "phosphor", name: "Phosphor", palette: ["#4D6BFE"] },
+    { id: "polar", name: "Polar", palette: ["#486581", "#627D98", "#829AB1", "#9FBDD6", "#BCCFE0", "#D9E8F5", "#F1F7FF"] },
+    { id: "event-horizon", name: "Event Horizon", palette: ["#4D6BFE", "#FF7426"], opacityLevels: [0.04, 0.08, 0.16, 0.35, 1.0] },
+    { id: "laser", name: "Laser", palette: ["#FF003C", "#39FF14", "#00BFFF"], opacityLevels: [0.1, 0.25, 0.6, 1.0, 1.0] },
+    { id: "liquid-crystal", name: "Liquid Crystal", palette: ["#AEC7A4", "#D1DCC3", "#F1F6E9"], opacityLevels: [0.12, 0.25, 0.5, 0.8, 1.0] },
+    { id: "infrared", name: "Infrared", palette: ["#35116B", "#7725B5", "#E12F83", "#FF6240", "#FFB52E", "#FFF18A"], opacityLevels: [0.25, 0.45, 0.65, 0.85, 1.0] },
+    { id: "ghost-signal", name: "Ghost Signal", palette: ["#485B8A", "#7296D8", "#B8D3FF", "#F5F9FF"], opacityLevels: [0.035, 0.08, 0.15, 0.3, 1.0] },
+    { id: "digital-gold", name: "Digital Gold", palette: ["#A66A13", "#D99119", "#FFB900", "#FFD633", "#FFF0A8"], opacityLevels: [0.1, 0.3, 0.5, 0.75, 1.0] },
+  ];
   const MAX_TABS = 7;
   const VERSION = '0.11.3';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
@@ -205,10 +227,19 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     return WHALE_DEFAULT;
   }
 
+  function loadChromaticPalette() {
+    try {
+      const stored = localStorage.getItem(CHROMATIC_PALETTE_KEY);
+      if (CHROMATIC_PALETTES.some((entry) => entry.id === stored)) return stored;
+    } catch (_) {}
+    return CHROMATIC_DEFAULT_PALETTE;
+  }
+
   // ── State ────────────────────────────────────────────────────────────
   const state = {
     enabled: localStorage.getItem(STORE_ENABLED) !== '0',
     blocks: localStorage.getItem(STORE_BLOCKS) !== '0',
+    chromaticPalette: loadChromaticPalette(),
     built: false,
     host: null,
     shadow: null,
@@ -898,7 +929,18 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // transcript layout, while a Canvas supplies sparse 3x3 cells / bars only
   // for #ht-messages. The top chrome, substrate panel and footer stay untouched.
   function installChromaticLayer() {
-    const palette = ['#7aa2f7', '#bb9af7', '#7dcfff', '#9ece6a', '#e0af68', '#f7768e'];
+    let palette = [];
+    let opacityLevels = CHROMATIC_DEFAULT_OPACITY_LEVELS;
+    let activePaletteId = CHROMATIC_DEFAULT_PALETTE;
+    function applyPalette(id) {
+      const entry = CHROMATIC_PALETTES.find((item) => item.id === id) ||
+        CHROMATIC_PALETTES.find((item) => item.id === CHROMATIC_DEFAULT_PALETTE);
+      palette = entry.palette;
+      opacityLevels = entry.opacityLevels || CHROMATIC_DEFAULT_OPACITY_LEVELS;
+      activePaletteId = entry.id;
+      return activePaletteId;
+    }
+    applyPalette(state.chromaticPalette);
     const gapFor = (size) => Math.sqrt(16 / size);
     const lineRadius = 1;
     const excluded = 'button, input, textarea, select, option, script, style, svg, canvas, .ht-glyph, .katex, [contenteditable]:not([contenteditable="false"]), [aria-hidden="true"]';
@@ -943,7 +985,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     }
     function intensity(n) {
       const v = n % 100;
-      return v < 49 ? .35 : v < 78 ? .48 : v < 92 ? .62 : v < 98 ? .80 : 1;
+      const index = v < 49 ? 0 : v < 78 ? 1 : v < 92 ? 2 : v < 98 ? 3 : 4;
+      return opacityLevels[Math.min(index, opacityLevels.length - 1)];
     }
     function parts(text) {
       if (segmenter) return Array.from(segmenter.segment(text), (x) => ({ text: x.segment, index: x.index }));
@@ -1222,6 +1265,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       get enabled() { return enabled; },
       get glyphs() { return drawn; },
       get katexBoxes() { return katexBoxes; },
+      get paletteId() { return activePaletteId; },
+      setPalette(id) {
+        applyPalette(id);
+        schedule();
+      },
       refresh: schedule
     };
   }
@@ -1680,6 +1728,15 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
   }
 
+  function setChromaticPalette(id) {
+    const entry = CHROMATIC_PALETTES.find((item) => item.id === id);
+    if (!entry) return false;
+    state.chromaticPalette = entry.id;
+    try { localStorage.setItem(CHROMATIC_PALETTE_KEY, entry.id); } catch (_) {}
+    if (state.chromaticLayer) state.chromaticLayer.setPalette(entry.id);
+    return true;
+  }
+
   function scheduleRefresh(delay) {
     if (!state.enabled) return;
     window.setTimeout(() => refresh(), delay || 0);
@@ -1879,7 +1936,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     const { title, placeholder, items, onPick, kind } = options;
     state.overlay = { type: 'picker', kind: kind || 'palette' };
     state.picker = { title, placeholder, items, onPick, index: 0, inputEl: null, listEl: null };
-    const body = `<input class="ht-modal-input" type="text" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false"><div class="ht-list"></div><div class="ht-modal-foot"><span>↑↓ move · Enter select · Esc close</span><span>${esc(kind === 'sessions' ? 'from the native sidebar' : 'web harness')}</span></div>`;
+    const body = `<input class="ht-modal-input" type="text" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false"><div class="ht-list"></div><div class="ht-modal-foot"><span>↑↓ move · Enter select · Esc close</span><span>${esc(kind === 'sessions' ? 'from the native sidebar' : kind === 'chromatic' ? 'Chromatic color template' : 'web harness')}</span></div>`;
     state.overlaysEl.innerHTML = modalShell(title, '', body);
     const overlay = state.overlaysEl.querySelector('.ht-overlay');
     const input = state.overlaysEl.querySelector('.ht-modal-input');
@@ -2191,6 +2248,22 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     openPicker({ title: 'Whale Art', placeholder: 'Filter art styles…', kind: 'palette', items, onPick: item => item.run() });
   }
 
+  function openChromaticPalettePicker() {
+    const items = CHROMATIC_PALETTES.map((entry) => ({
+      label: entry.name,
+      meta: (entry.id === state.chromaticPalette ? 'current · ' : '') + entry.id + ' · ' + entry.palette.length + ' colors',
+      search: entry.name + ' ' + entry.id,
+      run: () => setChromaticPalette(entry.id)
+    }));
+    openPicker({
+      title: 'Chromatic Palette',
+      placeholder: 'Filter color templates…',
+      kind: 'chromatic',
+      items,
+      onPick: (item) => item.run()
+    });
+  }
+
   function openModelPicker() {
     const current = deepseekToggles();
     const items = [
@@ -2256,6 +2329,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   /stop         interrupt the current answer
   /redraw       re-read the transcript now
   /blocks       toggle color-block transcript
+  /palette      choose a Chromatic color template
+  /palette-&lt;id&gt; select a template directly (e.g. /palette-cmyk)
   /help         this help
   /quit         hide the overlay and show native DeepSeek
 
@@ -2292,6 +2367,12 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
     { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
     { command: '/blocks', meta: 'toggle color-block transcript', run: () => setBlocks(!state.blocks) },
+    { command: '/palette', meta: 'choose a Chromatic color template', run: openChromaticPalettePicker },
+    ...CHROMATIC_PALETTES.map((entry) => ({
+      command: `/palette-${entry.id}`,
+      meta: `${entry.name} color template`,
+      run: () => setChromaticPalette(entry.id)
+    })),
     { command: '/help', meta: 'show keys and commands', run: showHelp },
     { command: '/quit', meta: 'hide overlay and show native DeepSeek', run: () => setEnabled(false) }
   ];
@@ -2531,6 +2612,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     openTab,
     setEnabled: (enabled) => setEnabled(!!enabled),
     setBlocks: (enabled) => setBlocks(!!enabled),
+    setChromaticPalette: (id) => setChromaticPalette(id),
     version: VERSION,
     katexVersion: KATEX_VERSION
   };

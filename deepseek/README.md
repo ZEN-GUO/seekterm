@@ -48,21 +48,25 @@ is the main variant; the ChatGPT version is archived at
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
   Matrix / Overlay Concordat sections, English-only top chrome, whale-art panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
-  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/help`, `/quit`, and native
+  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/palette`,
+  `/palette-<id>`, `/help`, `/quit`, and native
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
 - **DeepSeek blue theme** — the UI uses the eleven-colour palette `#000000` background,
   `#090C16` surface, `#293FA6` borders/active rows, `#4D6BFE` primary, `#7690FF` accent,
   `#A5B5FF` labels, `#D5D9E5` text, `#697386` muted text, `#69DBA8` success, `#F5BF65` warning
   and `#F87185` error. The six-row wordmark fades `#4D6BFE → #7690FF → #A5B5FF`.
 - **Chromatic transcript (experimental)** — `/blocks` toggles a Canvas layer adapted from
-  `../chromatic/engine.js`. It replaces only `#ht-messages` with sparse Tokyo Night 3×3 cells for
+  `../chromatic/engine.js`. It replaces only `#ht-messages` with sparse 3×3 cells for
   full-width characters and half-width bars for narrow characters; the tab strip, logo, substrate
   panel, status line and composer stay normal text. The Canvas is clipped/stacked above the
   transcript and redraws on scroll, resize, streaming and panel-toggle layout changes. Message
   glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable. Each KaTeX formula is hidden as a unit and
   replaced by a uniform multi-row/multi-column block grid over the formula's rendered content box;
-  the cell size matches the surrounding text blocks. It is on by default in this experimental
-  branch and stored in `localStorage`.
+  the cell size matches the surrounding text blocks. `/palette` opens the 16-template picker from
+  `chromatic-palettes.md`; `/palette-<id>` selects a template directly. The default template is
+  **CMYK** (`/palette-cmyk`), including the regular five-level opacity ladder; special templates use
+  their own `opacityLevels`. Palette choice is stored in `localStorage` and is independent of the
+  DeepSeek-blue UI theme. Block mode is on by default.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
   ultra-wide screens; all interface text, headings and controls use one fixed **12px / 1.4** terminal cell; the decorative art is scaled to fit the panel.

@@ -286,6 +286,34 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       return root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
         (window.__hermesTui?.state?.chromaticLayer?.glyphs || 0) > 0;
     });
+    const paletteDefault = await page.evaluate(() => ({
+      state: window.__hermesTui.state.chromaticPalette,
+      layer: window.__hermesTui.state.chromaticLayer?.paletteId
+    }));
+    assert.equal(paletteDefault.state, 'cmyk', 'CMYK should be the default Chromatic palette');
+    assert.equal(paletteDefault.layer, 'cmyk');
+
+    await page.locator('#ht-input').fill('/palette');
+    await page.keyboard.press('Enter');
+    const paletteDialog = page.getByRole('dialog', { name: 'Chromatic Palette' });
+    await paletteDialog.waitFor();
+    assert.equal(await paletteDialog.locator('.ht-row').count(), 16, 'the picker should list all 16 templates');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('hermes-tui-host').shadowRoot.querySelector('.ht-overlay'));
+    await page.locator('#ht-input').fill('/palette-abyss');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'abyss');
+    const abyss = await page.evaluate(() => ({
+      state: window.__hermesTui.state.chromaticPalette,
+      layer: window.__hermesTui.state.chromaticLayer?.paletteId,
+      stored: localStorage.getItem('hermesTui.chromaticPalette.v1')
+    }));
+    assert.equal(abyss.state, 'abyss');
+    assert.equal(abyss.layer, 'abyss');
+    assert.equal(abyss.stored, 'abyss');
+    await page.locator('#ht-input').fill('/palette-cmyk');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'cmyk');
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');
     assert.ok(intro.displayMath >= 1, 'display math wrapper should render');
