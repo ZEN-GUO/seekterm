@@ -938,10 +938,7 @@
       return activePaletteId;
     }
     applyPalette(state.chromaticPalette);
-    const gapFor = (size) => Math.sqrt(16 / size);
-    const lineRadius = 1;
     const excluded = 'button, input, textarea, select, option, script, style, svg, canvas, .ht-glyph, .katex, [contenteditable]:not([contenteditable="false"]), [aria-hidden="true"]';
-    const blockSelector = 'p, li, .ht-list-item, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th, .ht-body';
     const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
     const root = state.messagesEl;
     const canvas = document.createElement('canvas');
@@ -953,7 +950,7 @@
     style.textContent = `
       .ht-chromatic-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
       .ht-tabs, .ht-footer, .ht-chrome { position: relative; z-index: 3; }
-      .chromatic-active, .chromatic-active * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }
+      .chromatic-active, .chromatic-active * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; user-select: none !important; -webkit-user-select: none !important; }
       .chromatic-active .ht-think > summary::before { -webkit-text-fill-color: var(--accent) !important; }
       .chromatic-active .ht-glyph { -webkit-text-fill-color: currentColor !important; }
       .chromatic-active .katex * { visibility: hidden !important; }
@@ -1012,7 +1009,11 @@
     // once per frame, after scroll offsets are known).
     function localBounds(el, stopAt) {
       let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+      let inSummary = false;
       for (let p = el; p && p !== stopAt; p = p.parentElement) {
+        if (p.tagName === 'SUMMARY') inSummary = true;
+        if (p.tagName === 'DETAILS' && !p.open && !inSummary) return null;
+        if (p.hidden) return null;
         const css = getComputedStyle(p);
         if (css.visibility === 'hidden' || css.display === 'none' || +css.opacity === 0) return null;
         const ox = /(hidden|clip|scroll|auto)/.test(css.overflowX);
@@ -1031,11 +1032,10 @@
       ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
     }
     function drawGlyph(text, rect, dpr, gridSize, squareMode) {
-      const seed = hash(text), gap = gapFor(gridSize);
-      const y = rect.top + (rect.height - gridSize) / 2;
+      const seed = hash(text);
       if (squareMode || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
         const n = random(seed);
-        const size = Math.max(0, Math.min(rect.width, gridSize) - gap);
+        const size = gridSize;
         rectangle(
           rect.left + (rect.width - size) / 2,
           rect.top + (rect.height - size) / 2,
@@ -1047,7 +1047,8 @@
         );
       } else {
         const n = random(seed);
-        rectangle(rect.left + gap / 2, y + gap / 2, rect.width - gap, gridSize - gap, palette[n % palette.length], intensity(n >>> 8), dpr);
+        const y = rect.top + (rect.height - gridSize) / 2;
+        rectangle(rect.left, y, rect.width, gridSize, palette[n % palette.length], intensity(n >>> 8), dpr);
       }
       drawn++;
     }
@@ -1064,35 +1065,55 @@
       const bottom = Math.max(...rects.map((rect) => rect.bottom));
       return { left, right, top, bottom, width: right - left, height: bottom - top };
     }
-    function katexItem(el, rect, clip, gridSize, seq) {
-      const gap = gapFor(gridSize);
-      const step = gridSize / 3;
+    function formulaItems(el, rect, clip, gridSize, display, formulaId, seq) {
+      const items = [];
+      const base = el.textContent.slice(0, 160);
+      if (!display) {
+        const x = rect.left + (rect.width - gridSize) / 2;
+        const y = rect.top + (rect.height - gridSize) / 2;
+        items.push({
+          type: 'glyph',
+          text: `math:${formulaId}:${base}`,
+          rect: { left: x, top: y, right: x + gridSize, bottom: y + gridSize, width: gridSize, height: gridSize },
+          clip,
+          gridSize,
+          square: true,
+          formulaId,
+          sortTop: y,
+          sortLeft: x,
+          bottom: y + gridSize,
+          seq
+        });
+        return items;
+      }
+      const gap = 2;
+      const step = gridSize + gap;
       const cols = Math.max(1, Math.floor((rect.width + gap) / step));
       const rows = Math.max(1, Math.floor((rect.height + gap) / step));
-      const cell = Math.max(0, step - gap);
-      const totalW = cols * step - gap;
-      const totalH = rows * step - gap;
+      const totalW = cols * gridSize + (cols - 1) * gap;
+      const totalH = rows * gridSize + (rows - 1) * gap;
       const startX = rect.left + (rect.width - totalW) / 2;
       const startY = rect.top + (rect.height - totalH) / 2;
-      const base = hash(`${el.textContent.slice(0, 160)}:${cols}x${rows}`);
-      return {
-        type: 'katex',
-        rect,
-        clip,
-        gridSize,
-        cols,
-        rows,
-        cell,
-        step,
-        gap,
-        startX,
-        startY,
-        base,
-        sortTop: rect.top,
-        sortLeft: rect.left,
-        bottom: rect.bottom,
-        seq
-      };
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const x = startX + col * step;
+          const y = startY + row * step;
+          items.push({
+            type: 'glyph',
+            text: `math:${formulaId}:${base}:${row}:${col}`,
+            rect: { left: x, top: y, right: x + gridSize, bottom: y + gridSize, width: gridSize, height: gridSize },
+            clip,
+            gridSize,
+            square: true,
+            formulaId,
+            sortTop: y,
+            sortLeft: x,
+            bottom: y + gridSize,
+            seq: seq + row * cols + col
+          });
+        }
+      }
+      return items;
     }
     function listMarker(li) {
       const type = getComputedStyle(li).listStyleType;
@@ -1131,9 +1152,6 @@
       const left = firstRect.left - gridSize * 1.05;
       return { text, gridSize, clip, rect: { left, right: left + width, width, top: firstRect.top, bottom: firstRect.bottom, height: firstRect.height } };
     }
-    function glyphBlock(el, fallback) {
-      return (el.closest && el.closest(blockSelector)) || fallback || el;
-    }
     function shiftRect(rect, dx, dy) {
       return { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy, width: rect.width, height: rect.height };
     }
@@ -1143,72 +1161,23 @@
     function rectHasArea(rect) {
       return rect.right > rect.left && rect.bottom > rect.top;
     }
-    function drawLines(items, dpr, dx, dy, viewport) {
-      const lines = [];
+    function drawGlyphItems(items, dpr, dx, dy, viewport, formulaIds) {
       for (const item of items) {
         const rect = shiftRect(item.rect, dx, dy);
         const clip = shiftRect(item.clip, dx, dy);
-        if (!rectHasArea(intersectRect(intersectRect(rect, clip), viewport))) continue;
-        const middle = (rect.top + rect.bottom) / 2;
-        let line = lines[lines.length - 1];
-        if (!line || Math.abs(line.middle - middle) >= Math.min(line.fontSize, item.gridSize) * .35) {
-          line = { middle, fontSize: item.gridSize, items: [], left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
-          lines.push(line);
-        }
-        const gap = gapFor(item.gridSize);
-        const top = rect.top + (rect.height - item.gridSize) / 2 + gap / 2;
-        line.items.push({ item, rect, clip });
-        line.left = Math.min(line.left, rect.left + gap / 2);
-        line.right = Math.max(line.right, rect.right - gap / 2);
-        line.top = Math.min(line.top, top);
-        line.bottom = Math.max(line.bottom, top + item.gridSize - gap);
-      }
-      for (const line of lines) {
-        const w = line.right - line.left, h = line.bottom - line.top;
-        if (w <= 0 || h <= 0) continue;
-        for (const entry of line.items) {
-          const { item, rect, clip } = entry;
-          const visible = intersectRect(intersectRect(clip, viewport), rect);
-          if (!rectHasArea(visible)) continue;
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(visible.left * dpr, visible.top * dpr, (visible.right - visible.left) * dpr, (visible.bottom - visible.top) * dpr);
-          ctx.clip();
-          const lineClip = intersectRect({ left: line.left, top: line.top, right: line.right, bottom: line.bottom }, viewport);
-          if (!rectHasArea(lineClip)) { ctx.restore(); continue; }
-          ctx.beginPath();
-          ctx.roundRect(lineClip.left * dpr, lineClip.top * dpr, (lineClip.right - lineClip.left) * dpr, (lineClip.bottom - lineClip.top) * dpr, Math.min(lineRadius, (lineClip.bottom - lineClip.top) / 2, (lineClip.right - lineClip.left) / 2) * dpr);
-          ctx.clip();
-          drawGlyph(item.text, rect, dpr, item.gridSize, item.square);
-          ctx.restore();
+        const visible = intersectRect(intersectRect(rect, clip), viewport);
+        if (!rectHasArea(visible)) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(visible.left * dpr, visible.top * dpr, (visible.right - visible.left) * dpr, (visible.bottom - visible.top) * dpr);
+        ctx.clip();
+        drawGlyph(item.text, rect, dpr, item.gridSize, item.square);
+        ctx.restore();
+        if (item.formulaId !== undefined && !formulaIds.has(item.formulaId)) {
+          formulaIds.add(item.formulaId);
+          katexBoxes++;
         }
       }
-    }
-    function drawKatexItem(item, dpr, dx, dy, viewport) {
-      const rect = shiftRect(item.rect, dx, dy);
-      const clip = intersectRect(intersectRect(shiftRect(item.clip, dx, dy), viewport), rect);
-      if (!rectHasArea(clip)) return;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(clip.left * dpr, clip.top * dpr, (clip.right - clip.left) * dpr, (clip.bottom - clip.top) * dpr);
-      ctx.clip();
-      for (let row = 0; row < item.rows; row++) {
-        for (let col = 0; col < item.cols; col++) {
-          const n = random(item.base ^ Math.imul(row * item.cols + col + 1, 0x9e3779b1));
-          rectangle(
-            item.startX + dx + col * item.step + item.gap / 2,
-            item.startY + dy + row * item.step + item.gap / 2,
-            item.cell,
-            item.cell,
-            palette[n % palette.length],
-            intensity(n >>> 8),
-            dpr
-          );
-        }
-      }
-      ctx.restore();
-      drawn += item.rows * item.cols;
-      katexBoxes++;
     }
     function collectItems(target) {
       const targetRect = target.getBoundingClientRect();
@@ -1226,9 +1195,6 @@
           rect: marker.rect,
           clip: marker.clip,
           gridSize: marker.gridSize,
-          block: li,
-          marker: true,
-          wide: false,
           sortTop: marker.rect.top,
           sortLeft: marker.rect.left,
           bottom: marker.rect.bottom,
@@ -1248,7 +1214,6 @@
         const clip = localBounds(parent, target);
         if (!clip) continue;
         const gridSize = parseFloat(getComputedStyle(parent).fontSize) || 16;
-        const block = glyphBlock(parent, target);
         for (const part of parts(node.nodeValue)) {
           if (/^[\s\u200b\ufeff]+$/u.test(part.text)) continue;
           range.setStart(node, part.index);
@@ -1261,9 +1226,6 @@
               rect,
               clip,
               gridSize,
-              block,
-              marker: false,
-              wide: WIDE_GLYPH_RE.test(part.text) || rect.width >= gridSize * .75,
               sortTop: rect.top,
               sortLeft: rect.left,
               bottom: rect.bottom,
@@ -1273,23 +1235,17 @@
         }
       }
 
+      let formulaId = 0;
       for (const el of target.querySelectorAll('.katex')) {
         if (el.parentElement && el.parentElement.closest('.katex')) continue;
         const clip = localBounds(el, target);
         if (!clip) continue;
         const rect = katexRect(el);
         if (rect.width <= 0 || rect.height <= 0) continue;
-        items.push(katexItem(el, rect, clip, targetFontSize, seq++));
-      }
-
-      // A block that mixes wide glyphs with Latin text uses one shape family:
-      // all of its glyphs are squares. Purely Latin blocks keep their bars.
-      const wideBlocks = new Set();
-      for (const item of items) {
-        if (item.type === 'glyph' && !item.marker && item.wide) wideBlocks.add(item.block);
-      }
-      for (const item of items) {
-        if (item.type === 'glyph') item.square = item.wide || wideBlocks.has(item.block);
+        const display = !!(el.closest && el.closest('.katex-display'));
+        const formula = formulaItems(el, rect, clip, targetFontSize, display, formulaId++, seq);
+        items.push(...formula);
+        seq += formula.length;
       }
 
       // Reading order for the block stream is visual order. This also puts
@@ -1386,15 +1342,7 @@
       drawn = 0;
       katexBoxes = 0;
       if (!count) return;
-      const glyphs = [];
-      const formulas = [];
-      for (let i = 0; i < count; i++) {
-        const item = items[i];
-        if (item.type === 'katex') formulas.push(item);
-        else glyphs.push(item);
-      }
-      drawLines(glyphs, dpr, dx, dy, viewport);
-      for (const formula of formulas) drawKatexItem(formula, dpr, dx, dy, viewport);
+      drawGlyphItems(items.slice(0, count), dpr, dx, dy, viewport, new Set());
     }
     function render() {
       raf = 0;
@@ -1776,12 +1724,10 @@
       .ht-modal-head { padding: 0.5em 0.75em 0.4em; }
       .ht-modal-input { padding: 0.5em 0.75em; }
       .ht-modal-foot { padding: 0.4em 0.75em; }
-      .ht-panel-title { white-space: normal; }
     }
     @media (max-width: 390px) {
       .ht-metric-time { display: none; }
       .ht-tab-title { max-width: 10ch; }
-      .ht-panel-summary { white-space: normal; }
     }
     @media (max-height: 700px) {
       .ht-logo, .ht-tagline { display: none; }

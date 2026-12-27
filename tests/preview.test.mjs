@@ -80,6 +80,17 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
 
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    await context.addInitScript(() => {
+      const proto = CanvasRenderingContext2D.prototype;
+      const original = proto.fillRect;
+      proto.fillRect = function (x, y, w, h) {
+        if (window.__htRecordFills) {
+          const dpr = window.devicePixelRatio || 1;
+          (window.__htFillRects ||= []).push([x / dpr, y / dpr, w / dpr, h / dpr]);
+        }
+        return original.apply(this, arguments);
+      };
+    });
     const page = await context.newPage();
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -284,6 +295,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
           height: canvas.height
         } : null,
         messagesFill: fill('#ht-messages'),
+        userSelect: getComputedStyle(root.querySelector('#ht-messages')).userSelect,
         glyphItems: [...root.querySelectorAll('.ht-glyph')].map((el) => ({
           text: el.innerText.trim(),
           fill: getComputedStyle(el).webkitTextFillColor
@@ -306,6 +318,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(blocks.canvas?.zIndex, '2');
     assert.ok(blocks.canvas?.width >= 1440, 'canvas should cover the viewport at DPR');
     assert.equal(blocks.messagesFill, 'rgba(0, 0, 0, 0)', 'transcript text should be replaced by blocks');
+    assert.equal(blocks.userSelect, 'none', 'the blockified transcript should not expose selectable text');
     assert.ok(blocks.glyphItems.some((glyph) => glyph.text === '┊'), 'the assistant message glyph should remain a text glyph');
     for (const glyph of blocks.glyphItems) assert.notEqual(glyph.fill, 'rgba(0, 0, 0, 0)', `${glyph.text}: message glyphs should stay readable`);
     for (const [name, fill] of Object.entries({
@@ -314,6 +327,71 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       taglineFill: blocks.taglineFill,
       footerFill: blocks.footerFill
     })) assert.notEqual(fill, 'rgba(0, 0, 0, 0)', `${name}: top/bottom chrome should remain visible`);
+
+    const fillData = await page.evaluate(async () => {
+      window.__htFillRects = [];
+      window.__htRecordFills = true;
+      window.__hermesTui.state.chromaticLayer.refresh();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.__htRecordFills = false;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const view = root.querySelector('#ht-scroll').getBoundingClientRect();
+      const inline = [...root.querySelectorAll('#ht-messages .katex')]
+        .filter((el) => !el.closest('.katex-display'))
+        .map((el) => el.getBoundingClientRect())
+        .find((rect) => rect.width > 0 && rect.top >= view.top && rect.bottom <= view.bottom);
+      return {
+        fills: window.__htFillRects,
+        inlineFormula: inline ? [inline.left, inline.top, inline.right, inline.bottom] : null
+      };
+    });
+    const { fills, inlineFormula } = fillData;
+    assert.ok(fills.length > 100, 'the all-block demo should draw a full field of blocks');
+    assert.ok(fills.every(([, , , h]) => Math.abs(h - 12) <= 0.05), 'all blocks and bars should use the font-size height');
+    assert.ok(fills.some(([, , w, h]) => Math.abs(w - 12) <= 0.05 && Math.abs(h - 12) <= 0.05), 'wide glyphs should be full squares');
+    assert.ok(fills.some(([, , w, h]) => w > 5 && w < 8 && Math.abs(h - 12) <= 0.05), 'narrow glyphs should be letter-width bars');
+    const squareFills = fills.filter(([, , w, h]) => Math.abs(w - 12) <= 0.05 && Math.abs(h - 12) <= 0.05);
+    assert.ok(
+      squareFills.some(([x, y]) => squareFills.some(([x2, y2]) => Math.abs(y - y2) <= 0.05 && Math.abs(x2 - x - 14) <= 0.05)),
+      'display math should use 12px blocks separated by a 2px gap'
+    );
+    assert.ok(inlineFormula, 'an inline formula should be visible for the block geometry check');
+    const seenFills = new Set();
+    const uniqueFills = fills.filter(([x, y, w, h]) => {
+      const key = [x, y, w, h].map((value) => value.toFixed(2)).join(',');
+      if (seenFills.has(key)) return false;
+      seenFills.add(key);
+      return true;
+    });
+    const inlineFills = uniqueFills.filter(([x, y, w, h]) => {
+      const cx = x + w / 2, cy = y + h / 2;
+      return cx >= inlineFormula[0] && cx <= inlineFormula[2] && cy >= inlineFormula[1] && cy <= inlineFormula[3];
+    });
+    assert.equal(inlineFills.length, 1, 'inline KaTeX should be one block');
+    assert.ok(
+      Math.abs(inlineFills[0][2] - 12) <= 0.05 && Math.abs(inlineFills[0][3] - 12) <= 0.05,
+      'the inline formula block should match the Hanzi block size'
+    );
+
+    const blocksBeforeCollapse = await page.evaluate(() => window.__hermesTui.state.chromaticLayer.total);
+    await page.locator('#hermes-tui-host').evaluate((host) => host.shadowRoot.querySelector('.ht-think > summary').click());
+    await page.waitForFunction((before) => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const think = root.querySelector('.ht-think');
+      return think && !think.open && window.__hermesTui.state.chromaticLayer.total < before;
+    }, blocksBeforeCollapse, { timeout: 5000 });
+    const collapsed = await page.evaluate(() => ({
+      total: window.__hermesTui.state.chromaticLayer.total,
+      open: document.getElementById('hermes-tui-host').shadowRoot.querySelector('.ht-think').open
+    }));
+    assert.equal(collapsed.open, false);
+    assert.ok(collapsed.total < blocksBeforeCollapse, 'collapsed reasoning blocks should leave the block queue');
+    await page.locator('#hermes-tui-host').evaluate((host) => host.shadowRoot.querySelector('.ht-think > summary').click());
+    await page.waitForFunction((before) => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const think = root.querySelector('.ht-think');
+      return think && think.open && window.__hermesTui.state.chromaticLayer.total >= before;
+    }, blocksBeforeCollapse, { timeout: 5000 });
 
     const paletteDefault = await page.evaluate(() => ({
       state: window.__hermesTui.state.chromaticPalette,
@@ -377,6 +455,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         rootActive: messages.classList.contains('chromatic-active'),
         canvas: getComputedStyle(canvas).display,
         liveFill: getComputedStyle(live).webkitTextFillColor,
+        liveUserSelect: getComputedStyle(live).userSelect,
         glyphFill: glyph ? getComputedStyle(glyph).webkitTextFillColor : null
       };
     });
@@ -388,6 +467,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.notEqual(streaming.liveMaxHeight, '');
     assert.equal(streaming.canvas, 'block');
     assert.equal(streaming.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.equal(streaming.liveUserSelect, 'none', 'the live answer should not reveal text through selection');
     assert.notEqual(streaming.glyphFill, 'rgba(0, 0, 0, 0)');
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
     await page.waitForFunction(() => window.__hermesTui.state.busy === false);
@@ -417,6 +497,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       return {
         blocks: window.__hermesTui.state.blocks,
         fill: getComputedStyle(live).webkitTextFillColor,
+        userSelect: getComputedStyle(live).userSelect,
         maxHeight: live.style.maxHeight,
         holdAll: window.__hermesTui.state.chromaticLayer.holdAll
       };
@@ -425,6 +506,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(restored.holdAll, false);
     assert.equal(restored.maxHeight, '');
     assert.notEqual(restored.fill, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(restored.userSelect, 'none');
     await page.evaluate(() => window.__hermesTui.setBlockRate(48));
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');
@@ -506,6 +588,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         const active = root.querySelector('.ht-tab.active');
         const logo = root.querySelector('.ht-logo');
         const hero = root.querySelector('.ht-hero');
+        const info = root.querySelector('.ht-info');
         const whaleArt = root.querySelector('.ht-whale-art');
         const codePre = root.querySelector('.ht-code pre');
         const shellRect = shell.getBoundingClientRect();
@@ -520,6 +603,10 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
           panelDisplay: getComputedStyle(panel).display,
           heroDisplay: getComputedStyle(hero).display,
           whaleWidth: whaleArt ? Math.round(whaleArt.getBoundingClientRect().width) : 0,
+          heroRight: Math.round(hero.getBoundingClientRect().right),
+          infoLeft: Math.round(info.getBoundingClientRect().left),
+          infoNoWrap: [...info.querySelectorAll('details.ht-acc > summary, .ht-tool-row:not(.wrap), .ht-panel-title, .ht-panel-summary')]
+            .every((el) => getComputedStyle(el).whiteSpace === 'nowrap'),
           codeScrollbar: codePre ? getComputedStyle(codePre).scrollbarWidth : null,
           codeWhiteSpace: codePre ? getComputedStyle(codePre).whiteSpace : null,
           codeOverflow: codePre ? [codePre.scrollWidth, codePre.clientWidth] : null,
@@ -550,7 +637,9 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         assert.notEqual(metrics.panelDisplay, 'none', `${width}x${height}: roomy layout should keep the panel`);
         assert.notEqual(metrics.heroDisplay, 'none', `${width}x${height}: the whale should stay visible in roomy layouts`);
         assert.ok(metrics.whaleWidth > 0, `${width}x${height}: the whale render area should not collapse`);
+        assert.ok(metrics.heroRight <= metrics.infoLeft + 1, `${width}x${height}: the whale should stay left of the info panel`);
       }
+      assert.ok(metrics.infoNoWrap, `${width}x${height}: info rows should stay on one line`);
       assert.equal(metrics.codeScrollbar, 'none', `${width}x${height}: code blocks should not show a horizontal scrollbar`);
       if (width <= 920) {
         assert.equal(metrics.codeWhiteSpace, 'pre-wrap', `${width}x${height}: narrow code blocks should wrap`);

@@ -64,17 +64,19 @@ is the main variant; the ChatGPT version is archived at
 - **Chromatic streaming blocks (experimental)** — `/blocks` toggles the Canvas layer adapted from
   `../chromatic/engine.js`. It is not a permanent block mode: during the current assistant answer's
   stream, only that answer's `.ht-body` is replaced by sparse blocks and the live answer is clipped
-  to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each. A text
-  block that contains any wide glyph renders all of its glyphs as squares (Latin letters use
-  smaller squares), so mixed Chinese/English paragraphs no longer interleave squares and bars;
-  purely Latin blocks keep half-width bars. Wide-glyph selection uses Unicode rather than font
-  metrics, so the block classification is stable across fonts. Message glyphs
+  to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each, exactly
+  the font-size square; Latin and other narrow glyphs become letter-width bars of the same height.
+  There is no gutter between adjacent blocks or bars. Wide-glyph selection uses Unicode rather than
+  font metrics, so the block classification is stable across fonts. Message glyphs
   (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
   Blocks are revealed in reading order at a fixed **48 glyphs/second** ceiling. If the model
   finishes first, the queued blocks keep flowing; after the queue drains and a short hold, all
   blocks return to text together. The layer caches target geometry and only draws visible blocks;
-  scroll, resize and layout changes redraw from the cache. Each KaTeX formula is hidden as a unit
-  and replaced by a uniform multi-row/multi-column block grid. `/blocks-all` holds the whole
+  scroll, resize and layout changes redraw from the cache; content inside collapsed `<details>` is
+  excluded so reasoning blocks collapse with the text. Inline KaTeX becomes one square block the
+  size of a Hanzi block. Display KaTeX becomes a grid of the same-size blocks with a small gutter
+  between blocks. While a target is blockified its text is not selectable, so the original words
+  are not exposed through selection. `/blocks-all` holds the whole
   transcript as blocks for inspection/demo (session-only, off by default).
   `/blocks-palette` opens the 16-template picker from `chromatic-palettes.md`; `/blocks-palette-<id>` selects a
   template directly. The default template is **CMYK** (`/blocks-palette-cmyk`), including the regular
@@ -85,9 +87,10 @@ is the main variant; the ChatGPT version is archived at
   ultra-wide screens; all interface text, headings and controls use one fixed **12px / 1.4** terminal cell; the decorative art is scaled to fit the panel.
   Window size changes the number of visible columns/rows and the shell, never the type size. The tab
   strip and the logo/info chrome stay pinned above the transcript scroll area by default. Below
-  600px the D33P/S33K wordmark collapses to the compact brand; the whale hero remains visible at
-  narrow widths and scales down. Short windows compact or hide decorative chrome; narrow code
-  blocks wrap and never show a horizontal scrollbar. The transcript scrollbar is hidden while
+  600px the D33P/S33K wordmark collapses to the compact brand; the whale hero remains to the left
+  of the info panel at narrow widths and scales down. Info rows stay single-line. Short windows
+  compact or hide decorative chrome; narrow code blocks wrap and never show a horizontal scrollbar.
+  The transcript scrollbar is hidden while
   wheel/trackpad/keyboard scrolling still works. The status rule
   measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
   strip scrolls and keeps the active tab visible; `resize`/`visualViewport` handling re-grows the
@@ -310,10 +313,10 @@ running a build first.
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
 - Long table columns scroll horizontally instead of wrapping.
 - Chromatic blocks are a visual layer, not a redaction tool: live text remains in the DOM with
-  transparent fill and stays available to copy/selection and the accessibility tree. During a
-  stream, only the live assistant body is replaced; completed messages remain text. Geometry is
-  cached per target, but a very long live answer still re-measures when its DOM changes. The reveal
-  ceiling is 48 glyphs/second.
+  transparent fill and stays in the accessibility tree, but blockified text is deliberately
+  non-selectable. During a stream, only the live assistant body is replaced; completed messages
+  remain text. Geometry is cached per target, but a very long live answer still re-measures when its
+  DOM changes. The reveal ceiling is 48 glyphs/second.
 - Retrying, editing or branching messages is not mirrored; use a native DeepSeek control for that.
 - The native composer is the only send path; if DeepSeek changes its textarea or circular send
   control, the overlay reports a warning instead of silently falling back.
