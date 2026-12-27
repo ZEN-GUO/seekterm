@@ -92,6 +92,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         katexVersion: window.__hermesTui.katexVersion,
         summary: root.querySelector('#ht-panel-summary')?.innerText || root.querySelector('.ht-panel-summary')?.innerText,
         logoLabel: root.querySelector('.ht-logo')?.getAttribute('aria-label'),
+        logoText: root.querySelector('.ht-logo')?.innerText || '',
         tagline: root.querySelector('.ht-tagline')?.innerText,
         panelTitle: root.querySelector('.ht-panel-title')?.innerText,
         sections: [...root.querySelectorAll('details.ht-acc > summary')].map((node) => node.innerText.trim()),
@@ -114,19 +115,21 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     });
     assert.equal(intro.version, pkg.version);
     assert.equal(intro.katexVersion, katexPkg.version);
-    assert.match(intro.summary || '', /9 bindings · 5 capabilities/);
-    assert.equal(intro.logoLabel, 'DEEPSEEK');
-    assert.match(intro.tagline, /deepseek_web/);
-    assert.match(intro.tagline, /\/chat \/ reason \/ search \/ upload/);
+    assert.match(intro.summary || '', /9 bindings · 5 faculties/);
+    assert.equal(intro.logoLabel, 'D33P/SEEK_AGENT');
+    assert.match(intro.tagline, /d33p_s33k/);
+    assert.match(intro.tagline, /probability_surface/);
+    assert.match(intro.tagline, /latent_abyss/);
     assert.match(intro.panelTitle, /DeepSeek Web/);
-    assert.ok(intro.sections.some((title) => title.includes('DeepSeek Web Surface')));
-    assert.ok(intro.sections.some((title) => title.includes('DeepSeek Capabilities')));
-    assert.ok(intro.sections.some((title) => title.includes('Overlay Contract')));
+    assert.ok(intro.sections.some((title) => title.includes('DeepSeek Web Substrate')));
+    assert.ok(intro.sections.some((title) => title.includes('DeepSeek Faculty Matrix')));
+    assert.ok(intro.sections.some((title) => title.includes('Overlay Concordat')));
     assert.ok(!intro.overlayText.includes('Hermes'), 'the overlay should not retain Hermes branding');
     assert.ok(!intro.overlayText.includes('Nous Research'), 'the overlay should not retain Nous branding');
-    for (const stale of ['Hermes Agent', 'Nous Research', 'Available Tools', 'Available Skills', 'System Prompt', 'Smart Search']) {
+    for (const stale of ['Hermes Agent', 'Nous Research', 'Available Tools', 'Available Skills', 'System Prompt', 'Smart Search', 'DeepSeek Web Surface', 'DeepSeek Capabilities', 'Overlay Contract']) {
       assert.ok(!intro.panelText.includes(stale), `stale UI label: ${stale}`);
     }
+    assert.ok(!/[\u4e00-\u9fff]/.test(intro.tagline + intro.panelText + intro.logoText), 'top TUI labels should be English');
     assert.equal(intro.scrollbar, 'none', 'transcript scrollbar should be hidden');
     assert.ok(intro.font >= 11.9 && intro.font <= 12.5, 'desktop baseline should be dense 12px type');
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
@@ -202,6 +205,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         const tabs = root.querySelector('#ht-tabs');
         const input = root.querySelector('#ht-input');
         const active = root.querySelector('.ht-tab.active');
+        const logo = root.querySelector('.ht-logo');
         const shellRect = shell.getBoundingClientRect();
         const footerRect = footer.getBoundingClientRect();
         const tabsRect = tabs.getBoundingClientRect();
@@ -210,6 +214,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
           app: [app.scrollWidth, app.clientWidth],
           shell: [Math.round(shellRect.left), Math.round(shellRect.right), Math.round(shellRect.width)],
           font: parseFloat(getComputedStyle(app).fontSize),
+          logo: [logo.scrollWidth, logo.clientWidth, getComputedStyle(logo).display],
           panelDisplay: getComputedStyle(panel).display,
           scroll: [scroll.scrollWidth, scroll.clientWidth],
           messages: [messages.scrollWidth, messages.clientWidth],
@@ -231,6 +236,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         assert.ok(Math.abs((metrics.shell[0] + metrics.shell[1]) / 2 - width / 2) <= 2, `${width}: shell is not centered`);
       }
       assert.ok(metrics.font >= 11.9 && metrics.font <= 15.1, `${width}x${height}: type should stay dense`);
+      if (metrics.logo[2] !== 'none') assert.ok(metrics.logo[0] <= metrics.logo[1] + 1, `${width}: logo overflow`);
       if (width === 1440 && height === 2560) assert.ok(metrics.font >= 14.8, 'tall portrait should use the mild portrait scale');
       if (width === 2560 && height === 1440) assert.ok(metrics.font >= 13, 'wide desktop should use the fluid type scale');
       if (width === 3840 && height === 2160) assert.ok(metrics.font >= 13.9, '4K should use the capped fluid type scale');

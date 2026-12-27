@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 — 2026-12-26
+
+- Replace the top wordmark with option A (`D33P/SEEK_AGENT`) from
+  `research/deepseek-ascii-lab/index.html`; make the wordmark width-responsive.
+- Remove all Chinese from the top TUI chrome and use an English-only, more
+  oblique tagline: `>_ d33p_s33k // beneath the probability_surface, the
+  latent_abyss attends`.
+- Rename the top panel vocabulary to DeepSeek Web Substrate / DeepSeek Faculty
+  Matrix / Overlay Concordat and rewrite the tool, capability and contract
+  copy in a more technical, subterranean register.
+- Allow the Overlay Concordat text to wrap instead of clipping; add tests for
+  the option-A label, English-only chrome, wordmark fitting and the new labels.
+
 ## 0.6.0 — 2026-12-26
 
 - Rebrand the overlay chrome for DeepSeek: 3-D slash-art DEEPSEEK wordmark,

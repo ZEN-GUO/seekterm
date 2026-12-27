@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.6.0)
+## Current scope (v0.7.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -32,8 +32,9 @@ is the main variant; the ChatGPT version is archived at
   session picker remains the full list of links DeepSeek has loaded.
 - **Chats** — `Ctrl+B` or `Ctrl+X` opens the terminal-style switcher, built from the native sidebar
   links that are currently rendered. The current chat is marked. No paging is done.
-- **Interface** — DeepSeek 3-D slash-art wordmark, `>_ deepseek_web` tagline, DeepSeek Web
-  Surface / DeepSeek Capabilities / Overlay Contract sections, caduceus panel, palette, rule/status
+- **Interface** — `D33P/SEEK_AGENT` option-A block wordmark, `>_ d33p_s33k // beneath the
+  probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
+  Matrix / Overlay Concordat sections, English-only top chrome, caduceus panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
   `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/help`, `/quit`, and native
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
@@ -118,7 +119,7 @@ The test chats used for this pass are synthetic and safe to inspect:
   1024x1366, 1920x1080, 1662x1335, 1366x768, 1440x1000, 1200x1200, 844x390, 1280x600 and 320x568. It checks
   app/scroll/message/status/panel overflow, footer visibility, active-tab visibility, shell
   centring, font-scale expectations, palette geometry and the multi-tab strip after a reload.
-- **Live resize proof** — v0.6.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
+- **Live resize proof** — v0.7.0 was reloaded in the live DeepSeek chat and resized to 1440x2560
   and 2560x1440. The 1440x2560 layout used 15px type with a 1440px shell; the 2560x1440 layout
   used ~13.35px type inside a centred 1440px shell. The test chats retained the three benign tabs
   and rendered KaTeX with zero `.katex-error` nodes.
@@ -155,7 +156,7 @@ The test chats used for this pass are synthetic and safe to inspect:
 - `live-markdown.png` / `live-markdown-top.png` — live complex Markdown test.
 - `live-attachment.png` — live file upload test.
 - `live-katex.png` — live DeepSeek display/inline math test.
-- `live-1440x2560.png` / `live-2560x1440.png` — live v0.6.0 portrait/wide resize proof.
+- `live-1440x2560.png` / `live-2560x1440.png` — live v0.7.0 portrait/wide resize proof.
 
 ## Preview / install
 
@@ -212,5 +213,6 @@ committed so the preview/install URL keeps working without running a build first
   control, the overlay reports a warning instead of silently falling back.
 
 The caduceus art, TUI palette and panel vocabulary come from Hermes Agent v1.1.1 for visual
-reference; the DeepSeek 3-D wordmark was generated with Figlet's `3-D` font. This is an independent,
-unaffiliated personal experiment.
+reference; the `D33P/SEEK_AGENT` wordmark follows option A in
+[`../research/deepseek-ascii-lab/index.html`](../../research/deepseek-ascii-lab/index.html). This is an
+independent, unaffiliated personal experiment.

@@ -4,7 +4,7 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 
 - Live preview: <http://127.0.0.1:4331/deepseek/preview.html>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Tampermonkey script: "Hermes TUI for DeepSeek" (v0.6.0, enabled)
+- Tampermonkey script: "Hermes TUI for DeepSeek" (v0.7.0, enabled)
 - Target: `https://chat.deepseek.com/*`
 
 The earlier ChatGPT version is preserved in [`archive/chatgpt/`](archive/chatgpt/README.md). Its
@@ -15,8 +15,9 @@ The DeepSeek variant now supports native file upload (`/attach`), DeepThink reas
 persistent session tabs, a richer session picker and complex Markdown (tables, nested lists, task
 lists, blockquotes, code, bundled KaTeX inline/display math) with responsive width tiers,
 height/aspect-ratio compaction, fluid type, a centred max-width shell for ultra-wide windows and a
-resize-aware composer. The UI uses a DeepSeek-branded 3-D ASCII wordmark, DeepSeek Web labels,
-a denser 12px type baseline and a hidden transcript scrollbar. See
+resize-aware composer. The UI uses the D33P/SEEK_AGENT option-A block wordmark, English-only top
+chrome, deep substrate/faculty/concordat labels, a denser 12px type baseline and a hidden
+transcript scrollbar. See
 [`deepseek/README.md`](deepseek/README.md) for scope, verification and limits.
 
 The interface keeps the Hermes Agent v1.1.1 TUI layout vocabulary (caduceus art, panel, palette
