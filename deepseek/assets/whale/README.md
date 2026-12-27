@@ -1,8 +1,8 @@
 # Rotating whale artwork
 
 `caduceus.txt` preserves the previous Hermes caduceus unchanged.
-`frames.json` contains 72 pre-rendered angles for four styles. The three
-monochrome styles use a 42 × 30 character grid; color uses 60 × 42 to retain
+`frames.json` contains 72 pre-rendered angles for two styles. ANSI Block Art
+uses a 42 × 30 character grid; color uses 60 × 42 to retain
 more detail within the same panel. The display removes three of the four empty rows at each edge of the
 monochrome frames and four of the five empty rows at each edge of the color
 frames, leaving one blank row above and below. The build verifies those areas

@@ -64,7 +64,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
   const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
   const katexPkg = JSON.parse(await readFile(path.join(ROOT, 'node_modules', 'katex', 'package.json'), 'utf8'));
   const builtSize = (await readFile(path.join(ROOT, 'deepseek', 'hermes-tui.user.js'))).length;
-  assert.ok(builtSize < 3_000_000, 'built script should remain compact with bundled animation frames');
+  assert.ok(builtSize < 4_000_000, 'built script should remain compact with bundled animation frames');
   const executablePath = chromePath();
   assert.ok(executablePath, 'no Chrome binary found (set CHROME_PATH to run the browser tests)');
 
@@ -321,14 +321,14 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     }));
     assert.equal(paletteDefault.state, 'cmyk', 'CMYK should be the default Chromatic palette');
     assert.equal(paletteDefault.layer, 'cmyk');
-    await page.locator('#ht-input').fill('/palette');
+    await page.locator('#ht-input').fill('/blocks-palette');
     await page.keyboard.press('Enter');
     const paletteDialog = page.getByRole('dialog', { name: 'Chromatic Palette' });
     await paletteDialog.waitFor();
     assert.equal(await paletteDialog.locator('.ht-row').count(), 16, 'the picker should list all 16 templates');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('hermes-tui-host').shadowRoot.querySelector('.ht-overlay'));
-    await page.locator('#ht-input').fill('/palette-abyss');
+    await page.locator('#ht-input').fill('/blocks-palette-abyss');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'abyss');
     const abyss = await page.evaluate(() => ({
@@ -629,7 +629,8 @@ test('whale animation assets have complete, unclipped frames', async () => {
   const data = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets/whale/frames.json'), 'utf8'));
   assert.equal(data.frames.length, 72);
   for (const frame of data.frames) {
-    for (const style of ['inverted', 'ansi', 'braille', 'color']) {
+    assert.deepEqual(Object.keys(frame).sort(), ['ansi', 'color', 'rgb']);
+    for (const style of ['ansi', 'color']) {
       const rows = frame[style].split('\n');
       assert.equal(rows.length, style === 'color' ? 42 : 30);
       assert.ok(rows.every(row => row.length === (style === 'color' ? 60 : 42)));
@@ -642,7 +643,79 @@ test('whale animation assets have complete, unclipped frames', async () => {
   }
 });
 
-test('whale art: four commands, picker, persistence, animation and reduced motion', { timeout: 60_000 }, async () => {
+test('command names, descriptions and legacy aliases stay in sync', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+    await page.goto(`${baseUrl}/deepseek/preview.html`);
+    await page.waitForFunction(() => window.__hermesTui?.state?.built);
+    const input = page.locator('#ht-input');
+    const issue = async (command) => { await input.fill(command); await input.press('Enter'); };
+    await page.keyboard.press('Control+k');
+    const picker = page.getByRole('dialog', { name: 'Commands' });
+    await picker.waitFor();
+    const entries = await picker.locator('.ht-row').evaluateAll(rows => rows.map(row => ({
+      name: row.querySelector('.label').textContent,
+      description: row.querySelector('.meta').textContent,
+      clipped: row.querySelector('.label').scrollWidth > row.querySelector('.label').clientWidth + 1
+    })));
+    for (const name of ['/chats', '/clear-files', '/art-whale-ansi', '/art-logo-color', '/mode', '/blocks-palette', '/refresh', '/native', '/help']) {
+      assert.ok(entries.some(entry => entry.name === name), `${name} missing from command picker`);
+    }
+    for (const name of ['/sessions', '/detach', '/model', '/quit', '/palette-cmyk', '/blocks-palette-cmyk']) {
+      assert.ok(!entries.some(entry => entry.name === name), `${name} should not clutter the command picker`);
+    }
+    assert.ok(entries.every(entry => entry.description && !entry.clipped), 'commands and their descriptions must fit the desktop picker');
+    assert.match(entries.find(entry => entry.name === '/native').description, /Hide the overlay/);
+    await page.keyboard.press('Escape');
+    await issue('/help');
+    const help = page.getByRole('dialog', { name: 'Help' });
+    await help.waitFor();
+    const helpText = await help.locator('.ht-help').innerText();
+    for (const entry of entries) {
+      assert.ok(helpText.includes(entry.name) && helpText.includes(entry.description), `${entry.name}: help differs from picker`);
+    }
+    assert.match(helpText, /\/blocks-palette-<id>/);
+    assert.ok(!helpText.includes('/quit'), 'aliases should not duplicate the help list');
+    const scroll = await help.locator('.ht-help').evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
+    });
+    assert.ok(scroll.content > scroll.height && scroll.top > 0, 'long help must be scrollable');
+    await page.keyboard.press('Escape');
+    await input.fill('/blocks-palette-');
+    const suggestions = page.locator('#ht-suggest');
+    await suggestions.waitFor();
+    assert.match(await suggestions.innerText(), /\/blocks-palette-/);
+    assert.ok(!await suggestions.innerText().then(text => text.includes('/palette-')));
+    await issue('/blocks-palette-abyss');
+    await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'abyss');
+    await issue('/palette-cmyk');
+    await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'cmyk');
+    for (const command of ['/mode', '/model']) {
+      await issue(command);
+      await page.getByRole('dialog', { name: 'Mode' }).waitFor();
+      await page.keyboard.press('Escape');
+    }
+    for (const command of ['/chats', '/sessions']) {
+      await issue(command);
+      await page.getByRole('dialog', { name: 'Chats' }).waitFor();
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('Control+k');
+    const mobile = page.getByRole('dialog', { name: 'Commands' });
+    await mobile.waitFor();
+    const mobileClipped = await mobile.locator('.ht-row .label, .ht-row .meta').evaluateAll(labels => labels.some(label => label.scrollWidth > label.clientWidth + 1));
+    assert.equal(mobileClipped, false, 'command names and descriptions must fit the mobile picker');
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('whale and logo art: four commands, picker, persistence, animation and reduced motion', { timeout: 60_000 }, async () => {
   const { server, baseUrl } = await startServer(ROOT);
   const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
@@ -682,15 +755,15 @@ test('whale art: four commands, picker, persistence, animation and reduced motio
     });
     const baselineLayout = await measureArtLayout();
     assert.ok(Math.abs(baselineLayout.frameHeight - 224.64) <= 1, 'the art frame should reserve one blank row on each edge');
-    for (const style of ['inverted', 'braille', 'color', 'ansi']) {
-      await input.fill('/art-' + style);
+    for (const style of ['color', 'ansi']) {
+      await input.fill('/art-whale-' + style);
       await input.press('Enter');
       await page.waitForFunction(s => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.style === s, style);
       await page.evaluate(() => document.fonts.ready);
       outputs[style] = await art.textContent();
       const visibleRows = outputs[style].split('\n');
       assert.equal(visibleRows.length, style === 'color' ? 34 : 24, `${style}: incorrect row count`);
-      const normalize = row => row.replace(/⠀/g, ' ').trim();
+      const normalize = row => row.trim();
       assert.equal(normalize(visibleRows[0]) + normalize(visibleRows.at(-1)), '', `${style}: outer rows must be blank`);
       assert.ok(normalize(visibleRows[1]) && normalize(visibleRows.at(-2)), `${style}: more than one blank row on an edge`);
       const info = await art.evaluate(el => ({ client: el.clientWidth, scroll: el.scrollWidth, spans: el.querySelectorAll('span').length }));
@@ -704,19 +777,26 @@ test('whale art: four commands, picker, persistence, animation and reduced motio
       if (style === 'color') assert.ok(info.spans > 10, 'color art uses colored character runs');
       else assert.equal(info.spans, 0, `${style} must follow the current theme color`);
     }
-    assert.match(outputs.inverted, /[ox%#@]/);
-    assert.match(outputs.braille, /[\u2801-\u28ff]/);
-    assert.ok(!outputs.braille.includes(' '), 'Braille blanks must use the same font cells');
-    const brailleWidths = await page.evaluate(async () => {
-      await document.fonts.load('12px HTWhaleBraille', '⠀⣿');
-      const ctx = document.createElement('canvas').getContext('2d');
-      ctx.font = '12px HTWhaleBraille';
-      return [ctx.measureText('⠀').width, ctx.measureText('⣿').width];
-    });
-    assert.equal(brailleWidths[0], brailleWidths[1], 'blank and filled Braille must have equal widths');
     assert.match(outputs.color, /[░▒▓█]/);
-    assert.notEqual(outputs.inverted, outputs.ansi);
-    assert.notEqual(outputs.braille, outputs.ansi);
+
+    const newArt = {};
+    for (const style of ['logo-ansi', 'logo-color']) {
+      await input.fill('/art-' + style);
+      await input.press('Enter');
+      await page.waitForFunction(s => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.style === s, style);
+      newArt[style] = await art.textContent();
+      assert.match(newArt[style], /[░▒▓█]/, `${style} should contain block characters`);
+      assert.equal(newArt[style].split('\n').length, style.endsWith('color') ? 34 : 24);
+      const spanCount = await art.locator('span').count();
+      assert.ok(style.endsWith('color') ? spanCount > 1 : spanCount === 0, `${style}: incorrect color rendering`);
+      const layout = await measureArtLayout();
+      assert.ok(Math.abs(layout.labelOffset - baselineLayout.labelOffset) <= .5, `${style}: model label moved`);
+      for (const side of ['left', 'right', 'top', 'bottom']) assert.ok(layout[side] >= -1, `${style}: picture clipped on ${side}`);
+    }
+    assert.notEqual(newArt['logo-ansi'], outputs.ansi);
+    await page.reload();
+    await page.waitForFunction(() => window.__hermesTui?.state?.built);
+    assert.equal(await art.getAttribute('data-style'), 'logo-color', 'new art selection should survive reload');
 
     await input.fill('/art-color');
     await input.press('Enter');
@@ -725,19 +805,29 @@ test('whale art: four commands, picker, persistence, animation and reduced motio
     assert.equal(await art.getAttribute('data-style'), 'color', 'style should survive reload');
     await input.fill('/art');
     await input.press('Enter');
-    const picker = page.getByRole('dialog', { name: 'Whale Art' });
+    const picker = page.getByRole('dialog', { name: 'Artwork' });
     await picker.waitFor();
-    for (const label of ['ANSI Block Art', 'Inverted ASCII Art', 'Braille Art', 'Color']) assert.ok(await picker.getByText(label, { exact: true }).count());
-    await picker.getByText('Braille Art', { exact: true }).click();
-    await page.waitForFunction(() => window.__hermesTui.state.whaleStyle === 'braille');
-    await page.evaluate(() => localStorage.setItem('hermesTui.deepseek.whaleStyle.v1', 'invalid'));
-    await page.reload();
-    await page.waitForFunction(() => window.__hermesTui?.state?.built);
-    assert.equal(await art.getAttribute('data-style'), 'ansi', 'invalid stored style must use ANSI');
+    for (const label of ['Whale · ANSI Block Art', 'Whale · Color', 'DeepSeek Logo · ANSI Block Art', 'DeepSeek Logo · Color']) assert.ok(await picker.getByText(label, { exact: true }).count());
+    for (const label of ['Inverted ASCII Art', 'Braille Art', 'Fish Cake · Color', 'Fish Cake · ANSI Block Art']) assert.equal(await picker.getByText(label, { exact: true }).count(), 0);
+    await picker.getByText('DeepSeek Logo · ANSI Block Art', { exact: true }).click();
+    await page.waitForFunction(() => window.__hermesTui.state.whaleStyle === 'logo-ansi');
+    for (const removedStyle of ['braille', 'inverted', 'fishcake-color']) {
+      await page.evaluate(style => localStorage.setItem('hermesTui.deepseek.whaleStyle.v1', style), removedStyle);
+      await page.reload();
+      await page.waitForFunction(() => window.__hermesTui?.state?.built);
+      assert.equal(await art.getAttribute('data-style'), 'ansi', `${removedStyle}: removed stored style must fall back to ANSI`);
+    }
 
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(() => { document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop = 0; });
     await page.waitForFunction(() => Number(document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.frame) > 0, null, { timeout: 5000 });
+    for (const style of ['logo-color', 'ansi']) {
+      await input.fill('/art-' + style);
+      await input.press('Enter');
+      await page.waitForFunction(s => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.style === s, style);
+      const before = await art.getAttribute('data-frame');
+      await page.waitForFunction(old => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.frame !== old, before, {timeout:5000});
+    }
     await page.evaluate(() => window.__hermesTui.setEnabled(false));
     const hiddenFrame = await art.getAttribute('data-frame');
     await page.waitForTimeout(400);

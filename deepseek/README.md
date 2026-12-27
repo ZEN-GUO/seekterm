@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.11.3)
+## Current scope (v0.11.4)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -20,12 +20,12 @@ is the main variant; the ChatGPT version is archived at
   button. No API key or separate backend is used.
 - **File upload** — `/attach` opens DeepSeek's own hidden file input and native picker. Pending files
   are mirrored above the composer as `◇ file: name [TYPE SIZE]`; `Enter` sends them with text or on
-  their own. `/detach` clicks the native remove controls without leaving the TUI. Sent-file chips are
+  their own. `/clear-files` clicks the native remove controls without leaving the TUI. Sent-file chips are
   included in the user transcript row.
 - **Streaming** — activity faces/verbs and the status rule follow DeepSeek's send/stop button state.
   `/stop` presses the native stop control.
 - **DeepThink / Web Search** — both native toggles are mirrored in the status rule. `/think` and
-  `/search` flip them; `/model` opens a Chat / DeepThink mode picker that really clicks the toggle.
+  `/search` flip them; `/mode` opens a Chat / DeepThink mode picker that really clicks the toggle.
 - **Persistent chat tabs** — a compact terminal-style strip under the top edge, stored in
   `localStorage` (up to 7 recent chats). Click a tab, use `Alt+1..7`, close a tab with `×`, or press
   `[+] new`. The active tab follows the native title. Tabs are append-only recent history; the
@@ -33,9 +33,9 @@ is the main variant; the ChatGPT version is archived at
 - **Chats** — `Ctrl+B` or `Ctrl+X` opens the terminal-style switcher, built from the native sidebar
   links that are currently rendered. The current chat is marked. No paging is done.
 - **Whale character art** — the session-panel hero shows a rotating whale character.
-  `/art` opens a style picker; `/art-ansi` (default), `/art-inverted`, `/art-braille`
-  and `/art-color` select a style directly. The selection persists locally. The three
-  monochrome styles use the overlay accent; the color style retains its colors.
+  `/art` opens a style picker; `/art-whale-ansi` (default) and `/art-whale-color`
+  select its two styles directly. The selection persists locally. The
+  monochrome style uses the overlay accent; the color style retains its colors.
   The artwork is centered in a fixed-size area so switching styles does not move
   the chat label below it. The
   72-frame animation is embedded in the generated script (42 × 30 cells for
@@ -45,13 +45,18 @@ is the main variant; the ChatGPT version is archived at
   scales down (`0.7×` at ≤920px, `0.6×` at ≤600px); the panel still drops below 600px height.
   The original art is preserved at
   [`assets/whale/caduceus.txt`](assets/whale/caduceus.txt).
+- **DeepSeek logo art** — `/art-logo-color` and `/art-logo-ansi` select the
+  blue-and-white logo reinterpretation in color or monochrome Block Art.
+  It uses the same embedded 72-frame pipeline and motion preferences as the
+  existing character. The fish cake is held in
+  [the archive](../archive/fishcake-art/README.md) and is not in the picker.
+  Model provenance and regeneration instructions are in
+  [`assets/art/README.md`](assets/art/README.md).
 - **Interface** — `D33P/S33K` block wordmark, `>_ d33p_s33k // beneath the
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
   Matrix / Overlay Concordat sections, English-only top chrome, whale-art panel, palette, rule/status
-  line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
-  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/palette`,
-  `/palette-<id>`, `/blocks-all`, `/help`, `/quit`, and native
-  toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
+  line, command palette (`Ctrl+K`), slash completion and native toggle (`Alt+Shift+H`
+  plus the `>_ DEEPSEEK` return pill). See [Commands](#commands).
 - **DeepSeek blue theme** — the UI uses the eleven-colour palette `#000000` background,
   `#090C16` surface, `#293FA6` borders/active rows, `#4D6BFE` primary, `#7690FF` accent,
   `#A5B5FF` labels, `#D5D9E5` text, `#697386` muted text, `#69DBA8` success, `#F5BF65` warning
@@ -71,8 +76,8 @@ is the main variant; the ChatGPT version is archived at
   scroll, resize and layout changes redraw from the cache. Each KaTeX formula is hidden as a unit
   and replaced by a uniform multi-row/multi-column block grid. `/blocks-all` holds the whole
   transcript as blocks for inspection/demo (session-only, off by default).
-  `/palette` opens the 16-template picker from `chromatic-palettes.md`; `/palette-<id>` selects a
-  template directly. The default template is **CMYK** (`/palette-cmyk`), including the regular
+  `/blocks-palette` opens the 16-template picker from `chromatic-palettes.md`; `/blocks-palette-<id>` selects a
+  template directly. The default template is **CMYK** (`/blocks-palette-cmyk`), including the regular
   five-level opacity ladder; special templates use their own `opacityLevels`. Palette choice is
   stored in `localStorage` and is independent of the DeepSeek-blue UI theme.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
@@ -89,6 +94,35 @@ is the main variant; the ChatGPT version is archived at
   composer and preserves bottom-follow. The interface targets the dense monospace terminal look
   rather than a card-based web layout.
 
+## Commands
+
+Open the command picker with `Ctrl+K`, or type a slash command into the composer.
+`/help` groups the same commands and descriptions under Chats, Files, Artwork,
+Response, Color blocks and Interface. Slash completion shows individual palettes
+when typing `/blocks-palette-`.
+
+| Command | Action |
+| --- | --- |
+| `/new` | Start a new chat. |
+| `/chats` | Browse chats loaded in the DeepSeek sidebar. |
+| `/attach` / `/clear-files` | Open the native file picker / remove pending attachments. |
+| `/art` | Choose a rotating artwork and style. |
+| `/art-whale-ansi` / `/art-whale-color` | Select the whale character's block or color style. |
+| `/art-logo-ansi` / `/art-logo-color` | Select the DeepSeek logo's block or color style. |
+| `/mode` | Choose Chat or DeepThink mode. |
+| `/think` / `/search` | Toggle DeepThink reasoning / DeepSeek Web Search. |
+| `/stop` | Stop the current response. |
+| `/blocks` | Toggle blocks during response streaming. |
+| `/blocks-all` | Toggle blocks over the entire transcript for inspection. |
+| `/blocks-palette` / `/blocks-palette-<id>` | Choose a color-block palette / select one by ID. |
+| `/refresh` | Re-read the current DeepSeek conversation. |
+| `/native` | Hide the overlay and show native DeepSeek. |
+| `/help` | Show keyboard shortcuts and commands. |
+
+For existing workflows, `/sessions`, `/detach`, `/model`, `/redraw`, `/quit`,
+`/art-ansi`, `/art-color`, `/palette`, and `/palette-<id>` still work as aliases.
+They are omitted from the command list and completion to avoid duplicates.
+
 ## Terminal metrics and responsive behavior
 
 The overlay follows terminal-emulator conventions for type and spacing, while keeping web media
@@ -104,7 +138,7 @@ queries for the surrounding layout:
   Sans GB/STHeiti/Songti SC (macOS); Microsoft YaHei, SimSun and generic `monospace` are
   last-resort fallbacks. An embedded 5.7 KB DejaVu Sans Mono symbol subset
   (`HTMonoSymbols`) covers box-drawing and kaomoji glyphs. Dedicated DejaVu
-  subsets keep the whale ASCII/block and Braille cells uniform across platforms.
+  subset keeps the whale ASCII/block cells uniform across platforms.
   macOS has no preinstalled Chinese *mono-labelled* font; PingFang SC still gives Chinese
   full-width uniform glyphs, and installing Sarasa/Noto Mono upgrades it. Ligatures/contextual
   alternates are disabled and numerals are tabular.

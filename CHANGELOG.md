@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.4 — 2026-12-26
+
+- Add rotating DeepSeek logo artwork in color and ANSI Block Art.
+- Keep the whale character's color and ANSI Block Art styles; archive the fish
+  cake model and frames for later use.
+- Group and clarify commands and their descriptions, with compatibility aliases
+  for previous names and a scrollable help view.
+
 ## 0.11.3 — 2026-12-26
 
 - Keep one blank character row above and below every whale-art style while

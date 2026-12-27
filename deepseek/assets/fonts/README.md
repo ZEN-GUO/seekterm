@@ -29,13 +29,12 @@ Expected defaults:
 
 ## Embedded fallback
 
-Three small faces are embedded:
+Two small faces are embedded:
 
 | File | Family | Why |
 | --- | --- | --- |
 | `dejavu-sans-mono-symbols.woff2` | `HTMonoSymbols` | Box-drawing and kaomoji fallback |
 | `dejavu-mono-whale.woff2` | `HTWhaleMono` | ASCII and block symbols for the other whale styles |
-| `dejavu-sans-braille.woff2` | `HTWhaleBraille` | U+2800–U+28FF, consistent fixed-width Braille cells for the whale art |
 
 `symbol-chars.txt` is the glyph input (the non-ASCII characters referenced by
 the userscript). The face is generated with:
@@ -51,15 +50,6 @@ python3 -m venv .venv-fonts
 The whale ASCII/block subset comes from DejaVu Sans Mono and can be regenerated
 with `--unicodes=U+0020-007E,U+2588,U+2591-2593` and output file
 `dejavu-mono-whale.woff2` using the same command.
-
-The dedicated Braille subset comes from DejaVu Sans (not DejaVu Sans Mono, which
-contains no Braille glyphs). It includes U+2800–U+28FF and is generated with:
-
-```sh
-.venv-fonts/bin/pyftsubset /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
-  --unicodes=U+2800-28FF --layout-features='' --flavor=woff2 \
-  --output-file=dejavu-sans-braille.woff2
-```
 
 The generated files are committed; `npm run build` does not need Python or any
 system font. Font licensing is in `licenses/`.

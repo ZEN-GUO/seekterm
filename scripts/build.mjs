@@ -25,8 +25,7 @@ const CHECK = process.argv.includes('--check');
 
 const FONT_FACES = [
   ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400'],
-  ['HTWhaleMono', 'dejavu-mono-whale.woff2', '400'],
-  ['HTWhaleBraille', 'dejavu-sans-braille.woff2', '400']
+  ['HTWhaleMono', 'dejavu-mono-whale.woff2', '400']
 ];
 
 function fail(message) {
@@ -126,7 +125,7 @@ assert(!withFonts.includes('__HERMES_FONT_CSS__'), 'embedded font marker remains
 const whale = JSON.parse(await readFile(WHALE_FRAMES_PATH, 'utf8'));
 assert(whale.version === 1 && whale.frames.length === 72 && whale.cols === 42 && whale.rows === 30 && whale.colorCols === 60 && whale.colorRows === 42, 'invalid whale animation data');
 for (const frame of whale.frames) {
-  for (const name of ['inverted', 'ansi', 'braille', 'color', 'rgb']) {
+  for (const name of ['ansi', 'color', 'rgb']) {
     const isColor = name === 'color' || name === 'rgb';
     const width = isColor ? whale.colorCols * (name === 'rgb' ? 2 : 1) : whale.cols;
     const rows = isColor ? whale.colorRows : whale.rows;
@@ -139,8 +138,33 @@ for (const frame of whale.frames) {
     }
   }
 }
-const builtScript = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(whale));
-assert(builtScript !== withFonts, 'whale frame data marker missing');
+const withWhale = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(whale));
+assert(withWhale !== withFonts, 'whale frame data marker missing');
+const extraArt = {};
+for (const subject of ['logo']) {
+  const art = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets/art', `${subject}-frames.json`), 'utf8'));
+  assert(art.version === 1 && art.frames.length === 72 && art.cols === 42 && art.rows === 30 && art.colorCols === 60 && art.colorRows === 42, `invalid ${subject} animation data`);
+  for (const frame of art.frames) {
+    for (const name of ['ansi', 'color', 'rgb']) {
+      const isColor = name !== 'ansi';
+      const width = isColor ? art.colorCols * (name === 'rgb' ? 2 : 1) : art.cols;
+      const rows = isColor ? art.colorRows : art.rows;
+      const lines = typeof frame[name] === 'string' ? frame[name].split('\n') : [];
+      assert(lines.length === rows && lines.every(row => row.length === width), `invalid ${subject} frame ${name}`);
+      if (name !== 'rgb') {
+        const emptyRows = isColor ? 5 : 4;
+        assert([...lines.slice(0, emptyRows), ...lines.slice(-emptyRows)].every(row => !row.trim()), `${subject} frame ${name} would be clipped`);
+      }
+    }
+  }
+  extraArt[subject] = art;
+}
+const withArt = withWhale.replace('/* __HERMES_EXTRA_ART_FRAMES__ */ null', () => JSON.stringify(extraArt));
+assert(withArt !== withWhale, 'extra art frame data marker missing');
+const ventusLicense = await readFile(path.join(ROOT, 'scripts/art-models/VENTUS-LICENSE.txt'), 'utf8');
+const builtScript = withArt + '\n/*\n' +
+  'DeepSeek whale animation adapted from meto-ventus/dsh-ventus-whale:\n' +
+  'https://github.com/meto-ventus/dsh-ventus-whale\n' + ventusLicense.trim() + '\n*/\n';
 const fontFaceLabel = `${FONT_FACES.length} embedded font face${FONT_FACES.length === 1 ? '' : 's'}`;
 
 // KaTeX's UMD loader attaches itself to `self.katex`.

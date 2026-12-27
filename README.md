@@ -6,7 +6,7 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 - All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Built userscript: "Hermes TUI for DeepSeek" (v0.11.3)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.11.4)
 - Target: `https://chat.deepseek.com/*`
 
 The earlier ChatGPT version is preserved in [`archive/chatgpt/`](archive/chatgpt/README.md). Its
@@ -20,7 +20,9 @@ height compaction, a fixed 12px terminal cell, a centred max-width shell for ult
 a resize-aware composer, pinned logo/info/tab chrome and a stream-triggered Chromatic block layer.
 The UI uses the D33P/S33K block wordmark, English-only top chrome, deep
 substrate/faculty/concordat labels, an OS-native mono Latin/CJK font stack (plus a tiny symbol
-fallback) and a hidden transcript scrollbar. A rotating whale character has four selectable character-art styles, with ANSI Block Art as the default. See
+fallback) and a hidden transcript scrollbar. The rotating whale character and
+DeepSeek logo each have color and ANSI Block Art options; the fish cake is archived.
+See
 [`deepseek/README.md`](deepseek/README.md) for scope, verification and limits.
 
 The interface keeps the Hermes Agent v1.1.1 TUI layout vocabulary (panel, palette

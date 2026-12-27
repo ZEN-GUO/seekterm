@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.11.3
+// @version      0.11.4
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
-// tiny DejaVu symbol, whale and Braille subsets are embedded (Bitstream Vera).
+// tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
 // @match        https://chat.deepseek.com/*
 // @noframes
 // @grant        none
@@ -27,7 +27,8 @@
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const WHALE_STYLE_KEY = 'hermesTui.deepseek.whaleStyle.v1';
   const WHALE_FRAMES = /* __HERMES_WHALE_FRAMES__ */ null;
-  const WHALE_STYLES = { ansi: 'ANSI Block Art', inverted: 'Inverted ASCII Art', braille: 'Braille Art', color: 'Color' };
+  const EXTRA_ART_FRAMES = /* __HERMES_EXTRA_ART_FRAMES__ */ null;
+  const WHALE_STYLES = { ansi: 'Whale · ANSI Block Art', color: 'Whale · Color', 'logo-ansi': 'DeepSeek Logo · ANSI Block Art', 'logo-color': 'DeepSeek Logo · Color' };
   const WHALE_DEFAULT = 'ansi';
   const WHALE_PERIOD_MS = 12000;
   // Crop only shared empty rows, leaving one blank row at each edge.
@@ -59,7 +60,7 @@
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.11.3';
+  const VERSION = '0.11.4';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -1613,17 +1614,16 @@
     .ht-hero { min-width: 0; }
     .ht-whale-frame { height: calc(18.72em * var(--whale-scale, 1)); display: flex; align-items: center; justify-content: center; overflow: hidden; }
     .ht-whale-art { flex: none; margin: 0; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
-    .ht-whale-art[data-style="color"] { font-size: calc(0.5505882353em * var(--whale-scale, 1)); }
-    .ht-whale-art[data-style="braille"] { font-family: "HTWhaleBraille", monospace; transform: scaleX(0.822); }
+    .ht-whale-art[data-style="color"], .ht-whale-art[data-style$="-color"] { font-size: calc(0.5505882353em * var(--whale-scale, 1)); }
     .ht-hero-model { margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-hero-model .muted, .ht-muted { color: var(--muted); }
     .ht-hero-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-session { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ht-info { min-width: 0; padding-top: 0.15em; }
+    .ht-info { min-width: 0; overflow: hidden; padding-top: 0.15em; }
     .ht-panel-title { text-align: center; font-weight: 700; color: var(--primary); margin: 0 0 0.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ht-panel-title .muted { color: var(--muted); font-weight: 400; }
     details.ht-acc { margin: 0 0 0.5em; }
-    details.ht-acc > summary { list-style: none; display: flex; align-items: baseline; gap: 1ch; cursor: pointer; color: var(--accent); font-weight: 700; outline: none; user-select: none; }
+    details.ht-acc > summary { list-style: none; display: flex; align-items: baseline; gap: 1ch; cursor: pointer; color: var(--accent); font-weight: 700; outline: none; user-select: none; white-space: nowrap; overflow: hidden; }
     details.ht-acc > summary::-webkit-details-marker { display: none; }
     details.ht-acc > summary::before { content: '▸'; color: var(--accent); font-weight: 400; }
     details.ht-acc[open] > summary::before { content: '▾'; }
@@ -1709,12 +1709,13 @@
     #ht-input::selection { background: var(--selection); color: var(--text); }
     .ht-suggest { position: absolute; left: var(--term-gutter); right: var(--term-gutter); bottom: 100%; margin-bottom: 0.1em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 0.25em 0; max-height: 42vh; max-height: 42dvh; overflow: auto; z-index: 3; }
     .ht-suggest[hidden] { display: none; }
-    .ht-suggest-row { display: grid; grid-template-columns: 2ch 15ch minmax(0, 1fr); gap: 1ch; padding: 0.2em 0.75em; cursor: pointer; align-items: baseline; }
+    .ht-suggest-row { display: grid; grid-template-columns: 2ch minmax(0, min(30ch, 55%)) minmax(0, 1fr); gap: 1ch; padding: 0.2em 0.75em; cursor: pointer; align-items: baseline; }
     .ht-suggest-row.selected { background: var(--active); }
     .ht-suggest-row .marker, .ht-row .marker { font-family: var(--glyph-font); }
-    .ht-suggest-row .cmd { color: var(--label); }
+    .ht-suggest-row .cmd { color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-suggest-row.selected .cmd { color: var(--label); font-weight: 700; }
     .ht-suggest-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-suggest-row.selected .meta { color: var(--text); }
     .ht-overlays { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
     .ht-overlay { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 7vh var(--term-gutter) 1em; background: rgba(0, 0, 0, 0.78); pointer-events: auto; }
     .ht-modal { width: min(880px, 94vw); max-height: 82vh; max-height: 82dvh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
@@ -1729,19 +1730,22 @@
     .ht-row .label { color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ht-row.selected .label { color: var(--label); font-weight: 700; }
     .ht-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-row.selected .meta { color: var(--text); }
     .ht-row.sessions { grid-template-columns: 2ch minmax(0, 1fr) auto; }
+    .ht-row.commands, .ht-row.artwork { grid-template-columns: 2ch minmax(0, min(30ch, 55%)) minmax(0, 1fr); }
+    .ht-row.artwork { grid-template-columns: 2ch minmax(0, min(35ch, 60%)) minmax(0, 1fr); }
     .ht-row.sessions .label { color: var(--text); }
     .ht-row.sessions .meta { white-space: nowrap; }
     .ht-modal-empty { padding: 1.2em 1em; color: var(--muted); }
     .ht-modal-foot { border-top: 1px solid var(--border); padding: 0.5em 1em; color: var(--muted); display: flex; justify-content: space-between; gap: 2ch; }
-    .ht-help { margin: 0; padding: 0.8em 1em 1em; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: var(--term-line); }
+    .ht-help { min-height: 0; overflow-y: auto; margin: 0; padding: 0.8em 1em 1em; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); line-height: var(--term-line); }
     .ht-help .h { color: var(--primary); font-weight: 700; }
     .ht-help .m { color: var(--muted); }
     .ht-help .a { color: var(--accent); }
     .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #000000); color: #4D6BFE; border: 1px solid #293FA6; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
-      .ht-panel { grid-template-columns: minmax(0, 1fr); --whale-scale: 0.7; }
+      .ht-panel { grid-template-columns: auto minmax(0, 1fr); column-gap: 1ch; --whale-scale: 0.7; }
       .ht-hero-model, .ht-hero-path, .ht-session { display: none; }
       .ht-code pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
     }
@@ -1765,7 +1769,10 @@
       .ht-status .ht-metric-model { display: none; }
       .ht-overlay { padding: 3vh var(--term-gutter) 0.5em; }
       .ht-row { padding-left: 1em; padding-right: 1em; grid-template-columns: 1.5ch minmax(8ch, 12ch) minmax(0, 1fr); }
-      .ht-suggest-row { grid-template-columns: 1.5ch 14ch minmax(0, 1fr); }
+      .ht-row.commands, .ht-row.artwork, .ht-suggest-row { grid-template-columns: 1.5ch minmax(0, 1fr); }
+      .ht-row.commands .marker, .ht-row.artwork .marker, .ht-suggest-row .marker { grid-row: 1 / 3; }
+      .ht-row.commands .label, .ht-row.artwork .label, .ht-suggest-row .cmd { grid-column: 2; }
+      .ht-row.commands .meta, .ht-row.artwork .meta, .ht-suggest-row .meta { grid-column: 2; white-space: normal; overflow-wrap: anywhere; }
       .ht-modal-head { padding: 0.5em 0.75em 0.4em; }
       .ht-modal-input { padding: 0.5em 0.75em; }
       .ht-modal-foot { padding: 0.4em 0.75em; }
@@ -1780,7 +1787,7 @@
       .ht-logo, .ht-tagline { display: none; }
       .ht-compact { display: block; }
       .ht-banner { margin-bottom: 0.4em; }
-      .ht-panel { grid-template-columns: minmax(0, 1fr); padding: 0.5em 1em 0.5em; margin: 0.3em 0 0.6em; }
+      .ht-panel { padding: 0.5em 1em 0.5em; margin: 0.3em 0 0.6em; }
       .ht-panel-title { margin-bottom: 0.4em; }
     }
     @media (max-height: 600px) {
@@ -1796,7 +1803,7 @@
       ['composer', 'ingress through the native DeepSeek textarea'],
       ['chats', 'traverse DeepSeek conversations'],
       ['tabs', 'seven persistent chat coordinates (Alt+1..7)'],
-      ['upload', 'native picker; /detach purges pending buffers'],
+      ['upload', 'native picker; /clear-files removes pending attachments'],
       ['deepThink', 'invoke DeepThink (R1) inference'],
       ['webSearch', 'invoke Web Search'],
       ['native', 'Alt+Shift+H original DeepSeek UI'],
@@ -2235,7 +2242,7 @@
   function openPicker(options) {
     const { title, placeholder, items, onPick, kind } = options;
     state.overlay = { type: 'picker', kind: kind || 'palette' };
-    state.picker = { title, placeholder, items, onPick, index: 0, inputEl: null, listEl: null };
+    state.picker = { title, placeholder, kind: kind || 'palette', items, onPick, index: 0, inputEl: null, listEl: null };
     const body = `<input class="ht-modal-input" type="text" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false"><div class="ht-list"></div><div class="ht-modal-foot"><span>↑↓ move · Enter select · Esc close</span><span>${esc(kind === 'sessions' ? 'from the native sidebar' : kind === 'chromatic' ? 'Chromatic color template' : 'web harness')}</span></div>`;
     state.overlaysEl.innerHTML = modalShell(title, '', body);
     const overlay = state.overlaysEl.querySelector('.ht-overlay');
@@ -2289,7 +2296,7 @@
       return;
     }
     const rows = items.map((item, i) =>
-      `<div class="ht-row ${item.kind === 'session' ? 'sessions' : ''} ${i === picker.index ? 'selected' : ''}" data-index="${i}" role="option">` +
+      `<div class="ht-row ${item.kind === 'session' ? 'sessions' : picker.kind === 'commands' ? 'commands' : picker.kind === 'artwork' ? 'artwork' : ''} ${i === picker.index ? 'selected' : ''}" data-index="${i}" role="option">` +
         `<span class="marker">${i === picker.index ? '▸' : ' '}</span>` +
         `<span class="label">${esc(item.label)}</span>` +
         `<span class="meta">${esc(item.meta || '')}</span>` +
@@ -2331,8 +2338,8 @@
     openPicker({
       title: 'Commands',
       placeholder: 'Type to filter commands…',
-      kind: 'palette',
-      items: COMMANDS.map((cmd) => ({
+      kind: 'commands',
+      items: COMMANDS.filter((cmd) => !cmd.detail).map((cmd) => ({
         label: cmd.command,
         meta: cmd.meta,
         search: cmd.command + ' ' + cmd.meta,
@@ -2485,14 +2492,19 @@
   const WHALE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   function renderWhale(index) {
     if (!state.whaleEl || !WHALE_FRAMES || !WHALE_FRAMES.frames.length) return;
-    const frame = WHALE_FRAMES.frames[index % WHALE_FRAMES.frames.length];
+    const [subject, variant] = state.whaleStyle.split('-');
+    const animation = variant ? EXTRA_ART_FRAMES?.[subject] : WHALE_FRAMES;
+    const style = variant || state.whaleStyle;
+    if (!animation || !animation.frames.length) return;
+    const frame = animation.frames[index % animation.frames.length];
     state.whaleFrame = index;
     state.whaleEl.dataset.style = state.whaleStyle;
     state.whaleEl.dataset.frame = String(index);
-    if (state.whaleStyle !== 'color') {
-      const rows = frame[state.whaleStyle].split('\n').slice(WHALE_MONO_CROP_ROWS, -WHALE_MONO_CROP_ROWS);
+    state.whaleEl.setAttribute('aria-label', variant ? 'Rotating DeepSeek logo character art' : 'Rotating whale character art');
+    if (style !== 'color') {
+      const rows = frame[style].split('\n').slice(WHALE_MONO_CROP_ROWS, -WHALE_MONO_CROP_ROWS);
       const text = rows.join('\n');
-      state.whaleEl.textContent = state.whaleStyle === 'braille' ? text.replace(/ /g, '⠀') : text;
+      state.whaleEl.textContent = text;
       return;
     }
     const glyphRows = frame.color.split('\n').slice(WHALE_COLOR_CROP_ROWS, -WHALE_COLOR_CROP_ROWS);
@@ -2535,23 +2547,23 @@
     state.whaleStyle = style;
     try { localStorage.setItem(WHALE_STYLE_KEY, style); } catch (_) {}
     renderWhale(Math.max(0, state.whaleFrame));
-    addLocal('whale art: ' + WHALE_STYLES[style], 'ok');
+    addLocal('art: ' + WHALE_STYLES[style], 'ok');
   }
 
   function openWhalePicker() {
     const items = Object.entries(WHALE_STYLES).map(([key, label]) => ({
       label,
-      meta: (key === state.whaleStyle ? 'current · ' : '') + '/art-' + key,
+      meta: (key === state.whaleStyle ? 'current · ' : '') + '/art-' + (key.includes('-') ? key : 'whale-' + key),
       search: label + ' ' + key,
       run: () => setWhaleStyle(key)
     }));
-    openPicker({ title: 'Whale Art', placeholder: 'Filter art styles…', kind: 'palette', items, onPick: item => item.run() });
+    openPicker({ title: 'Artwork', placeholder: 'Filter artwork and styles…', kind: 'artwork', items, onPick: item => item.run() });
   }
 
   function openChromaticPalettePicker() {
     const items = CHROMATIC_PALETTES.map((entry) => ({
       label: entry.name,
-      meta: (entry.id === state.chromaticPalette ? 'current · ' : '') + entry.id + ' · ' + entry.palette.length + ' colors',
+      meta: (entry.id === state.chromaticPalette ? 'current · ' : '') + '/blocks-palette-' + entry.id,
       search: entry.name + ' ' + entry.id,
       run: () => setChromaticPalette(entry.id)
     }));
@@ -2613,75 +2625,70 @@
   Esc           close this overlay
 
 <span class="a">Commands</span>
-  /new          start a new conversation
-  /sessions     open the DeepSeek chat picker
-  /attach       pick files through the native upload control
-  /detach       clear pending files from the native composer
-  /art          choose whale character art
-  /art-ansi     ANSI Block Art (default)
-  /art-inverted Inverted ASCII Art
-  /art-braille  Braille Art
-  /art-color    original color art
-  /model        switch Chat / DeepThink mode
-  /think        toggle DeepThink
-  /search       toggle Web Search
-  /native       toggle the native DeepSeek UI
-  /stop         interrupt the current answer
-  /redraw       re-read the transcript now
-  /blocks       toggle blocks while the answer streams
-  /blocks-all   hold every transcript row as blocks (demo)
-  /palette      choose a Chromatic color template
-  /palette-&lt;id&gt; select a template directly (e.g. /palette-cmyk)
-  /help         this help
-  /quit         hide the overlay and show native DeepSeek
+${COMMAND_GROUPS.map((group) => {
+      const lines = COMMANDS.filter((cmd) => cmd.group === group && !cmd.detail)
+        .map((cmd) => '  ' + esc(cmd.command.padEnd(23)) + esc(cmd.meta));
+      if (group === 'Color blocks') lines.push('  ' + esc('/blocks-palette-<id>'.padEnd(23)) + 'Select a palette by ID');
+      return '<span class="a">' + esc(group) + '</span>\n' + lines.join('\n');
+    }).join('\n\n')}
 
 <span class="a">What it is</span>
   A DeepSeek web terminal substrate. It reads the active conversation and
   sends through DeepSeek's own composer. DeepThink and Web Search are
   mirrored from the native toggles. No separate API key is required.`;
-    const body = `<pre class="ht-help">${text}</pre>`;
+    const body = `<pre class="ht-help" tabindex="0">${text}</pre>`;
     state.overlaysEl.innerHTML = modalShell('Help', '', body);
     const overlay = state.overlaysEl.querySelector('.ht-overlay');
     const modal = state.overlaysEl.querySelector('.ht-modal');
     overlay.addEventListener('mousedown', (event) => { if (event.target === overlay) closeOverlay(); });
     if (modal) {
       modal.tabIndex = -1;
-      window.setTimeout(() => modal.focus(), 0);
+      window.setTimeout(() => modal.querySelector('.ht-help')?.focus(), 0);
     }
   }
 
   // ── Command actions ──────────────────────────────────────────────────
+  const COMMAND_GROUPS = ['Chats', 'Files', 'Artwork', 'Response', 'Color blocks', 'Interface'];
   const COMMANDS = [
-    { command: '/new', meta: 'start a new conversation', run: openNewChat },
-    { command: '/sessions', meta: 'show recent chats', run: openSessions },
-    { command: '/attach', meta: 'pick files through the native upload control', run: openAttachPicker },
-    { command: '/detach', meta: 'clear pending files from the native composer', run: detachAllFiles },
-    { command: '/art', meta: 'choose rotating whale art', run: openWhalePicker },
-    { command: '/art-ansi', meta: 'ANSI Block Art', run: () => setWhaleStyle('ansi') },
-    { command: '/art-inverted', meta: 'Inverted ASCII Art', run: () => setWhaleStyle('inverted') },
-    { command: '/art-braille', meta: 'Braille Art', run: () => setWhaleStyle('braille') },
-    { command: '/art-color', meta: 'original color art', run: () => setWhaleStyle('color') },
-    { command: '/model', meta: 'switch Chat / DeepThink mode', run: openModelPicker },
-    { command: '/think', meta: 'toggle DeepThink', run: () => setDeepThink(!deepseekToggles().thinkOn) },
-    { command: '/search', meta: 'toggle Web Search', run: toggleSearch },
-    { command: '/native', meta: 'toggle the native DeepSeek UI', run: () => setEnabled(false) },
-    { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
-    { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
-    { command: '/blocks', meta: 'toggle blocks while the answer streams', run: () => setBlocks(!state.blocks) },
-    { command: '/blocks-all', meta: 'hold every transcript row as blocks (demo)', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
-    { command: '/palette', meta: 'choose a Chromatic color template', run: openChromaticPalettePicker },
+    { command: '/new', group: 'Chats', meta: 'Start a new chat', run: openNewChat },
+    { command: '/chats', group: 'Chats', meta: 'Browse chats loaded in the DeepSeek sidebar', run: openSessions },
+    { command: '/attach', group: 'Files', meta: 'Open the DeepSeek file picker', run: openAttachPicker },
+    { command: '/clear-files', group: 'Files', meta: 'Remove pending attachments from the composer', run: detachAllFiles },
+    { command: '/art', group: 'Artwork', meta: 'Choose a rotating artwork and style', run: openWhalePicker },
+    { command: '/art-whale-ansi', group: 'Artwork', meta: 'Whale character: ANSI Block Art', run: () => setWhaleStyle('ansi') },
+    { command: '/art-whale-color', group: 'Artwork', meta: 'Whale character: color', run: () => setWhaleStyle('color') },
+    { command: '/art-logo-ansi', group: 'Artwork', meta: 'DeepSeek logo: ANSI Block Art', run: () => setWhaleStyle('logo-ansi') },
+    { command: '/art-logo-color', group: 'Artwork', meta: 'DeepSeek logo: color', run: () => setWhaleStyle('logo-color') },
+    { command: '/mode', group: 'Response', meta: 'Choose Chat or DeepThink mode', run: openModelPicker },
+    { command: '/think', group: 'Response', meta: 'Toggle DeepThink reasoning', run: () => setDeepThink(!deepseekToggles().thinkOn) },
+    { command: '/search', group: 'Response', meta: 'Toggle DeepSeek Web Search', run: toggleSearch },
+    { command: '/stop', group: 'Response', meta: 'Stop the current response', run: stopGeneration },
+    { command: '/blocks', group: 'Color blocks', meta: 'Toggle blocks during response streaming', run: () => setBlocks(!state.blocks) },
+    { command: '/blocks-all', group: 'Color blocks', meta: 'Toggle blocks over the whole transcript (demo)', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
+    { command: '/blocks-palette', group: 'Color blocks', meta: 'Choose the color-block palette', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({
-      command: `/palette-${entry.id}`,
-      meta: `${entry.name} color template`,
+      command: `/blocks-palette-${entry.id}`,
+      group: 'Color blocks', detail: true,
+      meta: `Color-block palette: ${entry.name}`,
       run: () => setChromaticPalette(entry.id)
     })),
-    { command: '/help', meta: 'show keys and commands', run: showHelp },
-    { command: '/quit', meta: 'hide overlay and show native DeepSeek', run: () => setEnabled(false) }
+    { command: '/refresh', group: 'Interface', meta: 'Re-read the current DeepSeek conversation', run: () => refresh(true) },
+    { command: '/native', group: 'Interface', meta: 'Hide the overlay and show native DeepSeek', run: () => setEnabled(false) },
+    { command: '/help', group: 'Interface', meta: 'Show keyboard shortcuts and commands', run: showHelp }
   ];
+  // Earlier names continue to work without cluttering the picker or suggestions.
+  const COMMAND_ALIASES = {
+    '/sessions': '/chats', '/detach': '/clear-files', '/model': '/mode',
+    '/redraw': '/refresh', '/quit': '/native',
+    '/art-ansi': '/art-whale-ansi', '/art-color': '/art-whale-color',
+    '/palette': '/blocks-palette',
+    ...Object.fromEntries(CHROMATIC_PALETTES.map((entry) => [`/palette-${entry.id}`, `/blocks-palette-${entry.id}`]))
+  };
 
   function runCommand(text) {
     const cmd = String(text || '').trim().split(/\s+/)[0];
-    const found = COMMANDS.find((item) => item.command === cmd);
+    const canonical = COMMAND_ALIASES[cmd] || cmd;
+    const found = COMMANDS.find((item) => item.command === canonical);
     if (!found) {
       addLocal(`unknown command: ${cmd} — try /help`, 'warn');
       state.inputEl.value = '';
@@ -2707,7 +2714,7 @@
       return;
     }
     const query = value.toLowerCase();
-    state.suggestions = COMMANDS.filter((cmd) => cmd.command.toLowerCase().startsWith(query)).slice(0, 8);
+    state.suggestions = COMMANDS.filter((cmd) => (!cmd.detail || query.startsWith('/blocks-palette-')) && cmd.command.toLowerCase().startsWith(query)).slice(0, 8);
     state.suggestionIndex = clamp(state.suggestionIndex, 0, Math.max(0, state.suggestions.length - 1));
     renderSuggestions();
   }
