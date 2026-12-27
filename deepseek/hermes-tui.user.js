@@ -31,6 +31,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // ── Hermes Agent TUI reference constants ─────────────────────────────
   const HOST_ID = 'hermes-tui-host';
   const STORE_ENABLED = 'hermesTui.enabled.v1';
+  const STORE_BLOCKS = 'hermesTui.blocks.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
   const MAX_TABS = 7;
   const VERSION = '0.10.0';
@@ -41,26 +42,26 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const MATH_TOKEN_RE = /⟦math:([DI]):([A-Za-z0-9+/=]+)⟧/g;
 
   const C = {
-    bg: '#101014',
-    surface: '#1a1a2e',
-    activeRow: '#333355',
-    selection: '#3a3a55',
-    primary: '#FFD700',
-    accent: '#FFBF00',
-    border: '#CD7F32',
-    text: '#FFF8DC',
-    prompt: '#FFF8DC',
-    label: '#DAA520',
-    muted: '#CC9B1F',
-    status: '#C0C0C0',
-    statusGood: '#8FBC8F',
-    statusWarn: '#FFD700',
-    statusBad: '#FF8C00',
-    statusCritical: '#FF6B6B',
-    error: '#ef5350',
-    ok: '#4caf50',
-    listFade: '#E6D6A8',
-    shellDollar: '#4dabf7'
+    bg: '#000000',
+    surface: '#090C16',
+    activeRow: '#293FA6',
+    selection: '#293FA6',
+    primary: '#4D6BFE',
+    accent: '#7690FF',
+    border: '#293FA6',
+    text: '#D5D9E5',
+    prompt: '#D5D9E5',
+    label: '#A5B5FF',
+    muted: '#697386',
+    status: '#697386',
+    statusGood: '#69DBA8',
+    statusWarn: '#F5BF65',
+    statusBad: '#F87185',
+    statusCritical: '#F87185',
+    error: '#F87185',
+    ok: '#69DBA8',
+    listFade: '#A5B5FF',
+    shellDollar: '#4D6BFE'
   };
 
   const LOGO_ART = [
@@ -90,7 +91,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     '⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀'
   ];
 
-  const LOGO_GRADIENT = [C.primary, C.primary, C.accent, C.accent, C.border, C.border];
+  const LOGO_GRADIENT = ['#4D6BFE', '#4D6BFE', '#7690FF', '#7690FF', '#A5B5FF', '#A5B5FF'];
   const CADUCEUS_GRADIENT = [
     C.border, C.border, C.accent, C.accent, C.primary, C.primary,
     C.accent, C.accent, C.border, C.border, C.muted, C.muted, C.muted, C.muted, C.muted
@@ -214,6 +215,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   // ── State ────────────────────────────────────────────────────────────
   const state = {
     enabled: localStorage.getItem(STORE_ENABLED) !== '0',
+    blocks: localStorage.getItem(STORE_BLOCKS) !== '0',
     built: false,
     host: null,
     shadow: null,
@@ -251,6 +253,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     overlay: null,
     picker: null,
     suggestions: [],
+    chromaticLayer: null,
     suggestionIndex: 0,
     syncTimer: 0,
     observer: null,
@@ -893,6 +896,339 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     try { state.inputEl.focus({ preventScroll: true }); } catch (_) { state.inputEl.focus(); }
   }
 
+  // ── Chromatic transcript layer ───────────────────────────────────────
+  // Adapted from the local chromatic prototype: the existing DOM keeps the
+  // transcript layout, while a Canvas supplies sparse 3x3 cells / bars only
+  // for #ht-messages. The top chrome, substrate panel and footer stay untouched.
+  function installChromaticLayer() {
+    const palette = ['#7aa2f7', '#bb9af7', '#7dcfff', '#9ece6a', '#e0af68', '#f7768e'];
+    const gapFor = (size) => Math.sqrt(16 / size);
+    const lineRadius = 1;
+    const excluded = 'button, input, textarea, select, option, script, style, svg, canvas, .ht-glyph, .katex, [contenteditable]:not([contenteditable="false"]), [aria-hidden="true"]';
+    const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+    const root = state.messagesEl;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'ht-chromatic-overlay';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.display = 'none';
+    const style = document.createElement('style');
+    style.id = 'hermes-tui-chromatic-style';
+    style.textContent = `
+      .ht-chromatic-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
+      .ht-tabs, .ht-footer { position: relative; z-index: 3; }
+      .chromatic-active, .chromatic-active * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }
+      .chromatic-active .ht-think > summary::before { -webkit-text-fill-color: var(--accent) !important; }
+      .chromatic-active .ht-glyph { -webkit-text-fill-color: currentColor !important; }
+      .chromatic-active .katex * { visibility: hidden !important; }
+    `;
+    state.shadow.appendChild(style);
+    state.app.appendChild(canvas);
+    const stream = state.app.querySelector('.ht-stream');
+    const ctx = canvas.getContext('2d');
+    let enabled = false;
+    let raf = 0;
+    let timer = 0;
+    let drawn = 0;
+    let katexBoxes = 0;
+    const observed = new WeakSet();
+
+    function hash(value) {
+      let h = 2166136261;
+      for (const ch of value) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); }
+      return h >>> 0;
+    }
+    function random(seed) {
+      seed ^= seed >>> 16;
+      seed = Math.imul(seed, 0x7feb352d);
+      seed ^= seed >>> 15;
+      seed = Math.imul(seed, 0x846ca68b);
+      return (seed ^ seed >>> 16) >>> 0;
+    }
+    function intensity(n) {
+      const v = n % 100;
+      return v < 49 ? .35 : v < 78 ? .48 : v < 92 ? .62 : v < 98 ? .80 : 1;
+    }
+    function parts(text) {
+      if (segmenter) return Array.from(segmenter.segment(text), (x) => ({ text: x.segment, index: x.index }));
+      let index = 0;
+      return Array.from(text, (ch) => {
+        const part = { text: ch, index };
+        index += ch.length;
+        return part;
+      });
+    }
+    function bounds(el) {
+      let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+      for (let p = el; p; p = p.parentElement) {
+        const css = getComputedStyle(p);
+        if (css.visibility === 'hidden' || css.display === 'none' || +css.opacity === 0) return null;
+        if (/(hidden|clip|scroll|auto)/.test(css.overflowX + ' ' + css.overflowY)) {
+          const r = p.getBoundingClientRect();
+          if (/(hidden|clip|scroll|auto)/.test(css.overflowX)) {
+            left = Math.max(left, r.left);
+            right = Math.min(right, r.right);
+          }
+          if (/(hidden|clip|scroll|auto)/.test(css.overflowY)) {
+            top = Math.max(top, r.top);
+            bottom = Math.min(bottom, r.bottom);
+          }
+        }
+      }
+      return right > left && bottom > top ? { left, top, right, bottom } : null;
+    }
+    function rectangle(x, y, w, h, color, alpha, dpr) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
+    }
+    function drawGlyph(text, rect, dpr, gridSize) {
+      const seed = hash(text), y = rect.top + (rect.height - gridSize) / 2, gap = gapFor(gridSize);
+      if (rect.width >= gridSize * .75) {
+        const step = gridSize / 3, size = Math.max(0, step - gap);
+        const x = rect.left + (rect.width - gridSize) / 2;
+        for (let row = 0; row < 3; row++) {
+          for (let col = 0; col < 3; col++) {
+            const n = random(seed ^ Math.imul(row * 3 + col + 1, 0x9e3779b1));
+            rectangle(x + col * step + gap / 2, y + row * step + gap / 2, size, size, palette[n % palette.length], intensity(n >>> 8), dpr);
+          }
+        }
+      } else {
+        const n = random(seed);
+        rectangle(rect.left + gap / 2, y + gap / 2, rect.width - gap, gridSize - gap, palette[n % palette.length], intensity(n >>> 8), dpr);
+      }
+      drawn++;
+    }
+    function katexRect(el) {
+      const html = el.querySelector('.katex-html');
+      if (!html) return el.getBoundingClientRect();
+      const rects = Array.from(html.children)
+        .map((child) => child.getBoundingClientRect())
+        .filter((rect) => rect.width > 0 && rect.height > 0);
+      if (!rects.length) return html.getBoundingClientRect();
+      const left = Math.min(...rects.map((rect) => rect.left));
+      const right = Math.max(...rects.map((rect) => rect.right));
+      const top = Math.min(...rects.map((rect) => rect.top));
+      const bottom = Math.max(...rects.map((rect) => rect.bottom));
+      return { left, right, top, bottom, width: right - left, height: bottom - top };
+    }
+    function drawKatexBox(el, dpr, gridSize) {
+      const rect = katexRect(el);
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const clip = bounds(el);
+      if (!clip) return;
+      const left = Math.max(rect.left, clip.left);
+      const top = Math.max(rect.top, clip.top);
+      const right = Math.min(rect.right, clip.right);
+      const bottom = Math.min(rect.bottom, clip.bottom);
+      if (right <= left || bottom <= top) return;
+      const gap = gapFor(gridSize);
+      const step = gridSize / 3;
+      const cols = Math.max(1, Math.floor((rect.width + gap) / step));
+      const rows = Math.max(1, Math.floor((rect.height + gap) / step));
+      const cell = Math.max(0, step - gap);
+      const totalW = cols * step - gap;
+      const totalH = rows * step - gap;
+      const startX = rect.left + (rect.width - totalW) / 2;
+      const startY = rect.top + (rect.height - totalH) / 2;
+      const base = hash(`${el.textContent.slice(0, 160)}:${cols}x${rows}`);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left * dpr, top * dpr, (right - left) * dpr, (bottom - top) * dpr);
+      ctx.clip();
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const n = random(base ^ Math.imul(row * cols + col + 1, 0x9e3779b1));
+          rectangle(
+            startX + col * step + gap / 2,
+            startY + row * step + gap / 2,
+            cell,
+            cell,
+            palette[n % palette.length],
+            intensity(n >>> 8),
+            dpr
+          );
+        }
+      }
+      ctx.restore();
+      drawn += rows * cols;
+      katexBoxes++;
+    }
+    function listMarker(li) {
+      const type = getComputedStyle(li).listStyleType;
+      if (type === 'none') return null;
+      const symbols = { disc: '•', circle: '◦', square: '▪' };
+      if (symbols[type]) return symbols[type];
+      if (type === 'decimal' || type === 'decimal-leading-zero') {
+        const list = li.parentElement;
+        const siblings = Array.from(list.children).filter((el) => el.tagName === 'LI');
+        const start = list.hasAttribute('start') ? Number(list.getAttribute('start')) : (list.reversed ? siblings.length : 1);
+        const number = li.hasAttribute('value') ? Number(li.getAttribute('value')) : start + siblings.indexOf(li) * (list.reversed ? -1 : 1);
+        return type === 'decimal-leading-zero' ? String(number).padStart(2, '0') + '.' : String(number) + '.';
+      }
+      return null;
+    }
+    function markerItem(li, range) {
+      const text = listMarker(li), clip = bounds(li);
+      if (!text || !clip) return null;
+      const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return node.nodeValue && node.nodeValue.trim() && node.parentElement &&
+            node.parentElement.closest('li') === li && !node.parentElement.closest(excluded)
+            ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      const first = walker.nextNode();
+      if (!first) return null;
+      const part = parts(first.nodeValue).find((value) => !/^\s+$/u.test(value.text));
+      if (!part) return null;
+      range.setStart(first, part.index);
+      range.setEnd(first, part.index + part.text.length);
+      const firstRect = range.getClientRects()[0];
+      if (!firstRect) return null;
+      const gridSize = parseFloat(getComputedStyle(li).fontSize) || 16;
+      const width = gridSize / 2;
+      const left = firstRect.left - gridSize * 1.05;
+      return { text, gridSize, clip, rect: { left, right: left + width, width, top: firstRect.top, bottom: firstRect.bottom, height: firstRect.height } };
+    }
+    function drawLines(items, dpr) {
+      const lines = [];
+      for (const item of items) {
+        const { rect, gridSize } = item, middle = (rect.top + rect.bottom) / 2;
+        let line = lines.find((l) => Math.abs(l.middle - middle) < Math.min(l.fontSize, gridSize) * .35);
+        if (!line) {
+          line = { middle, fontSize: gridSize, items: [], left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+          lines.push(line);
+        }
+        const gap = gapFor(gridSize);
+        const top = rect.top + (rect.height - gridSize) / 2 + gap / 2;
+        line.items.push(item);
+        line.left = Math.min(line.left, rect.left + gap / 2);
+        line.right = Math.max(line.right, rect.right - gap / 2);
+        line.top = Math.min(line.top, top);
+        line.bottom = Math.max(line.bottom, top + gridSize - gap);
+      }
+      for (const line of lines) {
+        const w = line.right - line.left, h = line.bottom - line.top;
+        if (w <= 0 || h <= 0) continue;
+        for (const item of line.items) {
+          const clip = item.clip;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(clip.left * dpr, clip.top * dpr, (clip.right - clip.left) * dpr, (clip.bottom - clip.top) * dpr);
+          ctx.clip();
+          ctx.beginPath();
+          ctx.roundRect(line.left * dpr, line.top * dpr, w * dpr, h * dpr, Math.min(lineRadius, h / 2, w / 2) * dpr);
+          ctx.clip();
+          drawGlyph(item.text, item.rect, dpr, item.gridSize);
+          ctx.restore();
+        }
+      }
+    }
+    const resizeObserver = new ResizeObserver(schedule);
+    function render() {
+      raf = 0;
+      if (!enabled || !root || !state.app || state.app.hidden) return;
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const w = Math.ceil(innerWidth * dpr), h = Math.ceil(innerHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      ctx.clearRect(0, 0, w, h);
+      drawn = 0;
+      katexBoxes = 0;
+      if (!root.isConnected) return;
+      for (const target of [root, state.scrollEl, stream]) {
+        if (!target || observed.has(target)) continue;
+        resizeObserver.observe(target);
+        observed.add(target);
+      }
+      const rootRect = root.getBoundingClientRect();
+      if (rootRect.bottom < 0 || rootRect.top > innerHeight) return;
+      const items = [];
+      const range = document.createRange();
+      for (const li of root.querySelectorAll('li')) {
+        const item = markerItem(li, range);
+        if (item) items.push(item);
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return node.nodeValue && node.nodeValue.trim() && node.parentElement && !node.parentElement.closest(excluded)
+            ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      let node;
+      while ((node = walker.nextNode())) {
+        const parent = node.parentElement, clip = bounds(parent);
+        if (!clip) continue;
+        const gridSize = parseFloat(getComputedStyle(parent).fontSize) || 16;
+        for (const part of parts(node.nodeValue)) {
+          if (/^[\s\u200b\ufeff]+$/u.test(part.text)) continue;
+          range.setStart(node, part.index);
+          range.setEnd(node, part.index + part.text.length);
+          for (const rect of range.getClientRects()) {
+            if (rect.width <= 0 || rect.height <= 0 || rect.right <= clip.left || rect.left >= clip.right || rect.bottom <= clip.top || rect.top >= clip.bottom) continue;
+            const x = Math.max(clip.left, Math.min((rect.left + rect.right) / 2, clip.right - .5));
+            const y = Math.max(clip.top, Math.min((rect.top + rect.bottom) / 2, clip.bottom - .5));
+            const topElement = state.shadow && state.shadow.elementFromPoint
+              ? state.shadow.elementFromPoint(x, y)
+              : document.elementFromPoint(x, y);
+            if (topElement && !parent.contains(topElement) && !topElement.contains(parent)) continue;
+            items.push({ text: part.text, rect, clip, gridSize });
+          }
+        }
+      }
+      drawLines(items, dpr);
+      root.classList.add('chromatic-active');
+      const baseGridSize = parseFloat(getComputedStyle(root).fontSize) || 12;
+      for (const box of root.querySelectorAll('.katex')) {
+        if (box.parentElement && box.parentElement.closest('.katex')) continue;
+        drawKatexBox(box, dpr, baseGridSize);
+      }
+      ctx.globalAlpha = 1;
+    }
+    function schedule() {
+      if (enabled && !raf) raf = requestAnimationFrame(render);
+    }
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(schedule, 60);
+    });
+    // Watch the whole scroll stream: message updates, but also opening the
+    // substrate panel above the transcript (which shifts every message).
+    observer.observe(state.scrollEl, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['open']
+    });
+    addEventListener('resize', schedule, { passive: true });
+    // Scroll events are not composed out of the Shadow DOM, so the document-
+    // level capture listener used by the standalone prototype would miss them.
+    state.scrollEl.addEventListener('scroll', schedule, { passive: true });
+    state.app.addEventListener('scroll', schedule, { passive: true, capture: true });
+    if (document.fonts) document.fonts.ready.then(schedule);
+
+    return {
+      setEnabled(value) {
+        enabled = Boolean(value);
+        canvas.style.display = enabled ? 'block' : 'none';
+        if (!enabled) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+          root.classList.remove('chromatic-active');
+        } else {
+          schedule();
+        }
+      },
+      get enabled() { return enabled; },
+      get glyphs() { return drawn; },
+      get katexBoxes() { return katexBoxes; },
+      refresh: schedule
+    };
+  }
+
   // ── UI building ──────────────────────────────────────────────────────
   const CSS = `
     :host { all: initial; }
@@ -929,7 +1265,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-tabs::-webkit-scrollbar { display: none; }
     .ht-tab { display: inline-flex; align-items: center; padding: 0.15em 1ch; color: var(--label); border-bottom: 2px solid transparent; cursor: pointer; user-select: none; flex: 0 0 auto; }
     .ht-tab:hover { color: var(--primary); }
-    .ht-tab.active { color: var(--primary); background: var(--active); border-bottom-color: var(--accent); font-weight: 700; }
+    .ht-tab.active { color: var(--label); background: var(--active); border-bottom-color: var(--accent); font-weight: 700; }
     .ht-tab-num { color: var(--muted); margin-right: 1ch; }
     .ht-tab.active .ht-tab-num { color: var(--text); opacity: 0.85; }
     .ht-tab-title { max-width: 25ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1046,10 +1382,10 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-suggest-row.selected { background: var(--active); }
     .ht-suggest-row .marker, .ht-row .marker { font-family: var(--glyph-font); }
     .ht-suggest-row .cmd { color: var(--label); }
-    .ht-suggest-row.selected .cmd { color: var(--primary); font-weight: 700; }
+    .ht-suggest-row.selected .cmd { color: var(--label); font-weight: 700; }
     .ht-suggest-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-overlays { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
-    .ht-overlay { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 7vh var(--term-gutter) 1em; background: rgba(16, 16, 20, 0.72); pointer-events: auto; }
+    .ht-overlay { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 7vh var(--term-gutter) 1em; background: rgba(0, 0, 0, 0.78); pointer-events: auto; }
     .ht-modal { width: min(880px, 94vw); max-height: 82vh; max-height: 82dvh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
     .ht-modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 2ch; padding: 0.75em 1em 0.5em; border-bottom: 1px solid var(--border); color: var(--primary); font-weight: 700; }
     .ht-modal-head .hint { color: var(--muted); font-weight: 400; }
@@ -1060,7 +1396,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-row.selected { background: var(--active); }
     .ht-row .marker { color: var(--accent); }
     .ht-row .label { color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ht-row.selected .label { color: var(--primary); font-weight: 700; }
+    .ht-row.selected .label { color: var(--label); font-weight: 700; }
     .ht-row .meta { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-row.sessions { grid-template-columns: 2ch minmax(0, 1fr) auto; }
     .ht-row.sessions .label { color: var(--text); }
@@ -1071,7 +1407,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-help .h { color: var(--primary); font-weight: 700; }
     .ht-help .m { color: var(--muted); }
     .ht-help .a { color: var(--accent); }
-    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #101014); color: #FFD700; border: 1px solid #CD7F32; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
+    .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #000000); color: #4D6BFE; border: 1px solid #293FA6; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
       .ht-panel { grid-template-columns: minmax(0, 1fr); }
@@ -1291,6 +1627,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         if (state.built) fitStatus();
       }).catch(() => {});
     }
+    state.chromaticLayer = installChromaticLayer();
 
     state.observer = new MutationObserver(() => {
       if (!state.enabled || state.overlay) return;
@@ -1323,6 +1660,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     document.documentElement.classList.toggle('hermes-tui-on', state.enabled);
     if (state.app) state.app.hidden = !state.enabled;
     if (state.returnBtn) state.returnBtn.classList.toggle('show', !state.enabled);
+    if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
     if (state.enabled) {
       scheduleRefresh(0);
       if (!silent) window.setTimeout(focusComposer, 30);
@@ -1330,6 +1668,12 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       closeOverlay();
       state.overlay = null;
     }
+  }
+
+  function setBlocks(enabled) {
+    state.blocks = !!enabled;
+    try { localStorage.setItem(STORE_BLOCKS, state.blocks ? '1' : '0'); } catch (_) {}
+    if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
   }
 
   function scheduleRefresh(delay) {
@@ -1834,6 +2178,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   /native       toggle the native DeepSeek UI
   /stop         interrupt the current answer
   /redraw       re-read the transcript now
+  /blocks       toggle color-block transcript
   /help         this help
   /quit         hide the overlay and show native DeepSeek
 
@@ -1864,6 +2209,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     { command: '/native', meta: 'toggle the native DeepSeek UI', run: () => setEnabled(false) },
     { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
     { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
+    { command: '/blocks', meta: 'toggle color-block transcript', run: () => setBlocks(!state.blocks) },
     { command: '/help', meta: 'show keys and commands', run: showHelp },
     { command: '/quit', meta: 'hide overlay and show native DeepSeek', run: () => setEnabled(false) }
   ];
@@ -2102,6 +2448,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     pendingAttachments,
     openTab,
     setEnabled: (enabled) => setEnabled(!!enabled),
+    setBlocks: (enabled) => setBlocks(!!enabled),
     version: VERSION,
     katexVersion: KATEX_VERSION
   };

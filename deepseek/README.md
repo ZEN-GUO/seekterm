@@ -36,8 +36,21 @@ is the main variant; the ChatGPT version is archived at
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
   Matrix / Overlay Concordat sections, English-only top chrome, caduceus panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
-  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/help`, `/quit`, and native
+  `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/help`, `/quit`, and native
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
+- **DeepSeek blue theme** — the UI uses the eleven-colour palette `#000000` background,
+  `#090C16` surface, `#293FA6` borders/active rows, `#4D6BFE` primary, `#7690FF` accent,
+  `#A5B5FF` labels, `#D5D9E5` text, `#697386` muted text, `#69DBA8` success, `#F5BF65` warning
+  and `#F87185` error. The six-row wordmark fades `#4D6BFE → #7690FF → #A5B5FF`.
+- **Chromatic transcript (experimental)** — `/blocks` toggles a Canvas layer adapted from
+  `../chromatic/engine.js`. It replaces only `#ht-messages` with sparse Tokyo Night 3×3 cells for
+  full-width characters and half-width bars for narrow characters; the tab strip, logo, substrate
+  panel, status line and composer stay normal text. The Canvas is clipped/stacked above the
+  transcript and redraws on scroll, resize, streaming and panel-toggle layout changes. Message
+  glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable. Each KaTeX formula is hidden as a unit and
+  replaced by a uniform multi-row/multi-column block grid over the formula's rendered content box;
+  the cell size matches the surrounding text blocks. It is on by default in this experimental
+  branch and stored in `localStorage`.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
   ultra-wide screens; all text, headings and controls use one fixed **12px / 1.4** terminal cell.
@@ -160,9 +173,10 @@ The test chats used for this pass are synthetic and safe to inspect:
   KaTeX and the tiny symbol fallback before creating the installable file.
 - `assets/fonts/` — DejaVu symbol fallback, its glyph input and license, plus the documented
   Windows/macOS font-fallback strategy; see its `README.md`.
-- `preview.html` — offline mock with native classes for reasoning, complex Markdown, toggles,
-  send/stop icon swap, KaTeX fixtures, a file-picker simulation and local fake streaming. It loads
-  the same generated userscript.
+- `preview.html` — offline mock with native classes for a bilingual Chinese/English conversation,
+  reasoning, complex Markdown, toggles, send/stop icon swap, KaTeX fixtures (inline, integral,
+  aligned, cases, matrix), a LaTeX source block, a file-picker simulation and local fake streaming.
+  It loads the same generated userscript.
 - `preview.png`, `preview-palette.png` — offline preview and command palette.
 - `katex-preview.png` — KaTeX inline/display rendering in the offline preview.
 - `responsive-390.png` — compact 390px-wide preview layout.
@@ -226,6 +240,10 @@ running a build first.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
 - Long table columns scroll horizontally instead of wrapping.
+- The color-block transcript is a visual layer, not a redaction tool: text remains in the DOM,
+  copy/selection and accessibility tree. It intentionally targets `#ht-messages`; the surrounding
+  TUI chrome and substrate panel remain readable. Very long transcripts redraw more glyphs per
+  scroll frame.
 - Retrying, editing or branching messages is not mirrored; use a native DeepSeek control for that.
 - The native composer is the only send path; if DeepSeek changes its textarea or circular send
   control, the overlay reports a warning instead of silently falling back.

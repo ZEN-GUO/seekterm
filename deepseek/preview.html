@@ -55,65 +55,76 @@
     <h1>Web harness notes</h1>
     <div id="messages">
       <div class="ds-message d29f3d7d _63c77b1">
-        <div class="fbb737a4">How does this web harness read the conversation?</div>
+        <div class="fbb737a4">请做一份 bilingual 的 terminal substrate 示例：先成段中文，再成段 English，然后给一段中英文交杂的说明；同时展示 inline KaTeX、display KaTeX，以及 aligned、cases、matrix 等 LaTeX 结构。</div>
       </div>
       <div class="ds-message _63c77b1">
         <div class="_74c0879">
           <div class="_245c867 _34a54ec">Thought</div>
           <div class="ds-think-content">
             <div class="ds-markdown">
-              <p>The harness reads the native DeepSeek transcript and keeps its structure in the terminal: reasoning first, then the final answer.</p>
-              <p>Composer attachments come from the native file picker, not from a separate upload API.</p>
+              <p>先确认原生 DOM 的顺序与结构，再把它映射到终端视图。段落、列表、代码块和公式都应该保留语义；mixed-language text 不能改变行高或缩进。</p>
+              <p>The native transcript is authoritative. The assistant should preserve Chinese and English paragraphs, inline and display math, and structural LaTeX without introducing a second rendering pipeline.</p>
             </div>
           </div>
           <div class="_8f7678d"></div>
         </div>
         <div class="ds-markdown ds-assistant-message-main-content">
-          <h2>Reading the active thread</h2>
-          <p>The overlay keeps the native DeepSeek thread as the source of truth. It reads the visible <code>.ds-message</code> rows and maps them to dense terminal transcript lines.</p>
-          <h3>Native structure</h3>
+          <h2>Bilingual notes / 双语笔记</h2>
+          <p>这是一段完整的中文说明。覆盖层把 DeepSeek 原生会话当作唯一事实来源：它只读取已经渲染在页面上的消息，保留段落、列表、表格、代码块和公式，再把这些内容映射成紧凑的终端行。中文与 English 使用同一套等宽基线，因此在同一个段落里切换语言时，行高、列宽和缩进都保持一致。</p>
+          <p>This is a complete English paragraph. The overlay reads the visible <code>.ds-message</code> rows, keeps the reasoning trace and final answer in order, and turns the native thread into a dense terminal transcript. Inline math is delegated to KaTeX, while display math keeps its own centered block. When Chromatic mode is enabled, each whole math block becomes a uniform block grid instead of leaving hidden glyphs or raw TeX on screen.</p>
+          <p>中英交杂段落：When a paragraph mixes <strong>中文</strong> and English, the renderer should preserve reading order and keep <code>inline code</code> aligned. 例如 inline math <span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">E = mc²</span></span>、<span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">e^{i\pi} + 1 = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">Euler identity</span></span>，以及 <em>emphasis / 强调</em> 都能自然出现在同一条 terminal line 里。</p>
+          <h3>公式与 LaTeX 结构 / Math and LaTeX</h3>
+          <p>下面的 display formula 覆盖 integral、fraction、aligned、cases 和 matrix 等结构：</p>
+          <div class="katex-display"><span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">\int_0^1 x^2\,dx = \frac{1}{3}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">integral = 1/3</span></span></div>
+          <p>Aligned derivation（对齐推导）适合展示多行公式：</p>
+          <div class="katex-display"><span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">\begin{aligned}\nabla \cdot \mathbf{E} &amp;= \frac{\rho}{\varepsilon_0}, \\ \nabla \times \mathbf{B} - \frac{1}{c^2}\frac{\partial \mathbf{E}}{\partial t} &amp;= \mu_0 \mathbf{J}.\end{aligned}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">aligned Maxwell equations</span></span></div>
+          <p>Piecewise / 分段函数：</p>
+          <div class="katex-display"><span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">f(x) = \begin{cases} x^2, &amp; x \ge 0, \\ -x, &amp; x &lt; 0. \end{cases}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">piecewise function</span></span></div>
+          <p>Matrix / 矩阵：</p>
+          <div class="katex-display"><span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">\mathbf{A} = \begin{pmatrix} 1 &amp; 2 &amp; 3 \\ 4 &amp; 5 &amp; 6 \\ 7 &amp; 8 &amp; 9 \end{pmatrix}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">3x3 matrix</span></span></div>
+          <h3>Native structure / 原生结构</h3>
           <ul>
-            <li>Transcript
+            <li>Transcript / 对话记录
               <ul>
                 <li>visible <code>.ds-message</code> rows</li>
-                <li>reasoning and final answer</li>
+                <li>reasoning and final answer / 推理与最终答案</li>
               </ul>
             </li>
-            <li>Composer
+            <li>Composer / 输入区
               <ol>
                 <li>textarea injection</li>
-                <li>native primary circle</li>
+                <li>native primary circle / 原生圆形发送按钮</li>
               </ol>
             </li>
           </ul>
           <ul>
-            <li class="ds-markdown-task-list-item"><span class="ds-markdown-task-checkbox">☑</span> Tables and nested lists</li>
-            <li class="ds-markdown-task-list-item"><span class="ds-markdown-task-checkbox">☐</span> File picker mirror</li>
+            <li class="ds-markdown-task-list-item"><span class="ds-markdown-task-checkbox">☑</span> Mixed-language paragraphs</li>
+            <li class="ds-markdown-task-list-item"><span class="ds-markdown-task-checkbox">☐</span> KaTeX block conversion</li>
           </ul>
-          <blockquote><p>Keep the real DeepSeek session and composer as the source of truth.</p></blockquote>
-          <h3>Session fields</h3>
+          <blockquote><p>Keep the real DeepSeek session and composer as the source of truth. 原生会话与输入区始终是唯一事实来源。</p></blockquote>
+          <h3>Session fields / 会话字段</h3>
           <table>
-            <thead><tr><th>Field</th><th>Source</th><th>Status</th></tr></thead>
+            <thead><tr><th>Field / 字段</th><th>Source / 来源</th><th>Status / 状态</th></tr></thead>
             <tbody>
-              <tr><td>transcript</td><td><code>.ds-message</code></td><td>live</td></tr>
-              <tr><td>composer</td><td>textarea + circle</td><td>live</td></tr>
+              <tr><td>transcript</td><td><code>.ds-message</code></td><td>live / 在线</td></tr>
+              <tr><td>composer</td><td>textarea + circle</td><td>live / 在线</td></tr>
             </tbody>
           </table>
           <div class="md-code-block md-code-block-light">
             <div class="md-code-block-banner-wrap">
               <div class="md-code-block-banner md-code-block-banner-lite">
-                <span class="d813de27">js</span>
+                <span class="d813de27">latex</span>
                 <span class="code-info-button-text">复制</span>
               </div>
             </div>
-            <pre>const rows = document.querySelectorAll('.ds-message');
-const answer = rows[rows.length - 1];</pre>
+            <pre>\begin{aligned}
+\nabla \cdot \mathbf{E} &amp;= \frac{\rho}{\varepsilon_0}, \\
+\nabla \times \mathbf{B} - \frac{1}{c^2}\frac{\partial \mathbf{E}}{\partial t} &amp;= \mu_0 \mathbf{J}.
+\end{aligned}</pre>
           </div>
-          <p>Visit <a href="https://example.com">Example</a> for the protocol notes, or press <strong>Ctrl+K</strong> for the command palette. <em>No API key</em> is involved.</p>
+          <p>Visit <a href="https://example.com">Example</a> for the protocol notes, or press <strong>Ctrl+K</strong> for the command palette. <em>No API key</em> is involved. 中文与 English 可以继续混排。</p>
           <hr>
-          <p>Inline math renders through KaTeX: <span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">E=mc2</span></span>.</p>
-          <div class="katex-display"><span class="katex"><span class="katex-mathml" aria-hidden="true"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><annotation encoding="application/x-tex">\int_0^1 x^2\,dx = \frac{1}{3}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">∫₀¹ x² dx = 1/3</span></span></div>
-          <p>This preview inlines matching native markup so the userscript can be tested away from chat.deepseek.com.</p>
+          <p>This preview inlines matching native markup so the userscript can be tested away from chat.deepseek.com. 这个示例同时覆盖中文、英文、mix、KaTeX 与多行 LaTeX 结构。</p>
         </div>
       </div>
     </div>

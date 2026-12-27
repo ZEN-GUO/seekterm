@@ -130,7 +130,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         tableRows: root.querySelectorAll('#ht-messages .ht-table tr').length,
         listItems: root.querySelectorAll('#ht-messages .ht-list-item').length,
         blockquotes: root.querySelectorAll('#ht-messages blockquote').length,
-        codeBlocks: root.querySelectorAll('#ht-messages .ht-code').length
+        codeBlocks: root.querySelectorAll('#ht-messages .ht-code').length,
+        messagesText: root.querySelector('#ht-messages')?.innerText || ''
       };
     });
     assert.equal(intro.version, pkg.version);
@@ -186,9 +187,113 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     for (const [spec, loaded] of Object.entries(embeddedFonts.checks)) {
       assert.ok(loaded, `embedded font not loaded: ${spec}`);
     }
+    const theme = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const style = (selector, property) => getComputedStyle(root.querySelector(selector))[property];
+      return {
+        background: style('.ht-app', 'backgroundColor'),
+        codeSurface: style('.ht-code', 'backgroundColor'),
+        panelTitle: style('.ht-panel-title', 'color'),
+        activeTab: style('.ht-tab.active', 'color'),
+        activeTabBackground: style('.ht-tab.active', 'backgroundColor'),
+        logo: [...root.querySelectorAll('.ht-logo span')].map((el) => getComputedStyle(el).color)
+      };
+    });
+    assert.equal(theme.background, 'rgb(0, 0, 0)', 'background should use #000000');
+    assert.equal(theme.codeSurface, 'rgb(9, 12, 22)', 'code surfaces should use #090C16');
+    assert.equal(theme.panelTitle, 'rgb(77, 107, 254)', 'primary text should use DeepSeek Blue');
+    assert.equal(theme.activeTab, 'rgb(165, 181, 255)', 'active tabs should use the light blue label');
+    assert.equal(theme.activeTabBackground, 'rgb(41, 63, 166)', 'active tabs should use the deep blue row');
+    assert.equal(theme.logo.length, 6);
+    assert.equal(theme.logo[0], 'rgb(77, 107, 254)', 'logo gradient should start at DeepSeek Blue');
+    assert.equal(theme.logo[theme.logo.length - 1], 'rgb(165, 181, 255)', 'logo gradient should end at #A5B5FF');
+    assert.ok(!theme.logo.includes('rgb(255, 215, 0)'), 'logo gradient should no longer contain gold');
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host')?.shadowRoot;
+      const messages = root?.querySelector('#ht-messages');
+      return messages?.classList.contains('chromatic-active') &&
+        (window.__hermesTui?.state?.chromaticLayer?.glyphs || 0) > 0;
+    }, { timeout: 10000 });
+    const blocks = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const canvas = root.querySelector('.ht-chromatic-overlay');
+      const canvasStyle = canvas && getComputedStyle(canvas);
+      const fill = (selector) => getComputedStyle(root.querySelector(selector)).webkitTextFillColor;
+      return {
+        active: root.querySelector('#ht-messages').classList.contains('chromatic-active'),
+        glyphs: window.__hermesTui.state.chromaticLayer.glyphs,
+        katexBoxes: window.__hermesTui.state.chromaticLayer.katexBoxes,
+        canvas: canvas ? {
+          display: canvasStyle.display,
+          zIndex: canvasStyle.zIndex,
+          width: canvas.width,
+          height: canvas.height
+        } : null,
+        messagesFill: fill('#ht-messages'),
+        glyphItems: [...root.querySelectorAll('.ht-glyph')].map((el) => ({
+          text: el.innerText.trim(),
+          fill: getComputedStyle(el).webkitTextFillColor
+        })),
+        katexChildVisibility: (() => {
+          const child = root.querySelector('.katex .katex-html');
+          return child ? getComputedStyle(child).visibility : null;
+        })(),
+        tabsFill: fill('.ht-tab.active'),
+        panelFill: fill('.ht-panel-title'),
+        taglineFill: fill('.ht-tagline'),
+        footerFill: fill('#ht-status')
+      };
+    });
+    assert.ok(blocks.active, 'the transcript should enter color-block mode');
+    assert.ok(blocks.glyphs > 0, 'color blocks should be drawn');
+    assert.ok(blocks.katexBoxes > 0, 'each KaTeX block should be drawn as one block grid');
+    assert.equal(blocks.katexChildVisibility, 'hidden', 'KaTeX internals should be replaced by the block grid');
+    assert.equal(blocks.canvas?.display, 'block');
+    assert.equal(blocks.canvas?.zIndex, '2');
+    assert.ok(blocks.canvas?.width >= 1440, 'canvas should cover the viewport at DPR');
+    assert.equal(blocks.messagesFill, 'rgba(0, 0, 0, 0)', 'transcript text should be replaced by blocks');
+    assert.ok(blocks.glyphItems.some((glyph) => glyph.text === '┊'), 'the assistant message glyph should remain a text glyph');
+    for (const glyph of blocks.glyphItems) {
+      assert.notEqual(glyph.fill, 'rgba(0, 0, 0, 0)', `${glyph.text}: message glyphs should stay readable`);
+    }
+    for (const [name, fill] of Object.entries({
+      tabsFill: blocks.tabsFill,
+      panelFill: blocks.panelFill,
+      taglineFill: blocks.taglineFill,
+      footerFill: blocks.footerFill
+    })) {
+      assert.notEqual(fill, 'rgba(0, 0, 0, 0)', `${name}: top/bottom chrome should remain visible`);
+    }
+
+    await page.locator('#ht-input').fill('/blocks');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
+    });
+    const blocksOff = await page.evaluate(() => ({
+      blocks: window.__hermesTui.state.blocks,
+      active: document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-messages').classList.contains('chromatic-active')
+    }));
+    assert.equal(blocksOff.blocks, false, '/blocks should toggle the persisted mode off');
+    assert.equal(blocksOff.active, false);
+
+    await page.locator('#ht-input').fill('/blocks');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        (window.__hermesTui?.state?.chromaticLayer?.glyphs || 0) > 0;
+    });
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');
     assert.ok(intro.displayMath >= 1, 'display math wrapper should render');
+    assert.match(intro.messagesText, /这是一段完整的中文说明/, 'the example should contain a Chinese paragraph');
+    assert.match(intro.messagesText, /This is a complete English paragraph/, 'the example should contain an English paragraph');
+    assert.match(intro.messagesText, /中英交杂段落/, 'the example should contain mixed Chinese/English prose');
+    assert.ok(intro.katex >= 6, 'the bilingual example should exercise inline and display KaTeX');
+    assert.ok(intro.displayMath >= 4, 'the bilingual example should include integral, aligned, cases and matrix math');
     assert.equal(intro.katexErrors, 0);
     assert.equal(intro.mathFallback, 0);
     assert.equal(intro.rawMathToken, false);
