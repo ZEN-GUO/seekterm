@@ -4,7 +4,7 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 
 - Live preview: <http://127.0.0.1:4331/deepseek/preview.html>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Tampermonkey script: "Hermes TUI for DeepSeek" (v0.10.0, enabled)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.11.3)
 - Target: `https://chat.deepseek.com/*`
 
 The earlier ChatGPT version is preserved in [`archive/chatgpt/`](archive/chatgpt/README.md). Its
@@ -17,10 +17,10 @@ lists, blockquotes, code, bundled KaTeX inline/display math) with responsive wid
 height compaction, a fixed 12px terminal cell, a centred max-width shell for ultra-wide windows and
 a resize-aware composer. The UI uses the D33P/S33K block wordmark, English-only top chrome, deep
 substrate/faculty/concordat labels, an OS-native mono Latin/CJK font stack (plus a tiny symbol
-fallback) and a hidden transcript scrollbar. See
+fallback) and a hidden transcript scrollbar. A rotating whale character has four selectable character-art styles, with ANSI Block Art as the default. See
 [`deepseek/README.md`](deepseek/README.md) for scope, verification and limits.
 
-The interface keeps the Hermes Agent v1.1.1 TUI layout vocabulary (caduceus art, panel, palette
+The interface keeps the Hermes Agent v1.1.1 TUI layout vocabulary (panel, palette
 and status rule), but gives the overlay DeepSeek Web branding and labels. It deliberately keeps
 visual effects minimal: no glow, curvature, scanlines or CRT amber recolor.
 
@@ -29,7 +29,7 @@ gpt-skin and Cgrun's CRT shell are third-party projects.
 
 ## Development
 
-This directory is a local git repository (branch `main`) with a self-contained build and offline
+This directory is a local git worktree with a self-contained build and offline
 browser test harness:
 
 ```sh

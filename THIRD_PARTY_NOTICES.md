@@ -32,10 +32,23 @@ SOFTWARE.
 ## DejaVu Sans Mono
 
 A symbol-only DejaVu Sans Mono subset is embedded as `HTMonoSymbols` for
-Braille, box-drawing and kaomoji glyphs not present in the Latin/CJK faces.
+box-drawing and kaomoji glyphs. A separate DejaVu Sans Mono subset covers ASCII
+and block characters for the whale art. A DejaVu Sans subset containing U+2800–U+28FF
+is embedded as `HTWhaleBraille` for consistent Braille-art cells.
 Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved; DejaVu changes are
 in the public domain. Distributed under the Bitstream Vera license; the full
 license is in `deepseek/assets/fonts/licenses/DejaVu-Bitstream-Vera.txt`.
+
+## DeepSeek-chan 3D model and generated whale art
+
+The pre-rendered whale frames are derived from the 3D model in
+[banipest/deepseek-chan-3d](https://github.com/banipest/deepseek-chan-3d),
+commit `37f99bf16377a1a25cc6bcf35662be366e030a56`. The project declares its
+model and code MIT-licensed; its license is preserved in
+`deepseek/assets/whale/source/MODEL-LICENSE.txt`. Three.js and Draco generator
+dependencies and their licenses are under `deepseek/assets/whale/source/vendor/`.
+The community whale-girl character and specific reference works may have separate
+terms; consult their original sources before redistribution or commercial use.
 
 ## Hermes Agent
 

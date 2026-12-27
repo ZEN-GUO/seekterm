@@ -6,7 +6,8 @@
  * history noise. This script inlines:
  *   - katex.min.js (runtime)
  *   - katex.min.css (only woff2 fonts, embedded as data: URIs)
- *   - the tiny DejaVu symbol fallback face (Braille/box/kaomoji)
+ *   - tiny DejaVu symbol and whale-art font subsets
+ *   - pre-rendered rotating whale character frames
  * into the deliverable userscript.
  */
 import { readFile, writeFile } from 'node:fs/promises';
@@ -19,10 +20,13 @@ const SOURCE = path.join(ROOT, 'deepseek', 'src', 'hermes-tui.user.js');
 const OUTPUT = path.join(ROOT, 'deepseek', 'hermes-tui.user.js');
 const KATEX_DIST = path.join(ROOT, 'node_modules', 'katex', 'dist');
 const FONT_DIR = path.join(ROOT, 'deepseek', 'assets', 'fonts');
+const WHALE_FRAMES_PATH = path.join(ROOT, 'deepseek', 'assets', 'whale', 'frames.json');
 const CHECK = process.argv.includes('--check');
 
 const FONT_FACES = [
-  ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400']
+  ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400'],
+  ['HTWhaleMono', 'dejavu-mono-whale.woff2', '400'],
+  ['HTWhaleBraille', 'dejavu-sans-braille.woff2', '400']
 ];
 
 function fail(message) {
@@ -119,7 +123,24 @@ const fontCss = await inlineTerminalFonts();
 const withFonts = build.replace('/* __HERMES_FONT_CSS__ */ \'\'', () => JSON.stringify(fontCss));
 assert(withFonts !== build, 'terminal font CSS replacement did not change the source');
 assert(!withFonts.includes('__HERMES_FONT_CSS__'), 'embedded font marker remains in the build');
-const builtScript = withFonts;
+const whale = JSON.parse(await readFile(WHALE_FRAMES_PATH, 'utf8'));
+assert(whale.version === 1 && whale.frames.length === 72 && whale.cols === 42 && whale.rows === 30 && whale.colorCols === 60 && whale.colorRows === 42, 'invalid whale animation data');
+for (const frame of whale.frames) {
+  for (const name of ['inverted', 'ansi', 'braille', 'color', 'rgb']) {
+    const isColor = name === 'color' || name === 'rgb';
+    const width = isColor ? whale.colorCols * (name === 'rgb' ? 2 : 1) : whale.cols;
+    const rows = isColor ? whale.colorRows : whale.rows;
+    assert(typeof frame[name] === 'string' && frame[name].split('\n').length === rows && frame[name].split('\n').every(row => row.length === width), `invalid whale frame ${name}`);
+    if (name !== 'rgb') {
+      // Verify both the cropped area and the one retained blank row per edge.
+      const emptyRows = name === 'color' ? 5 : 4;
+      const lines = frame[name].split('\n');
+      assert([...lines.slice(0, emptyRows), ...lines.slice(-emptyRows)].every(row => !row.trim()), `whale frame ${name} would be clipped by the display crop`);
+    }
+  }
+}
+const builtScript = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(whale));
+assert(builtScript !== withFonts, 'whale frame data marker missing');
 const fontFaceLabel = `${FONT_FACES.length} embedded font face${FONT_FACES.length === 1 ? '' : 's'}`;
 
 // KaTeX's UMD loader attaches itself to `self.katex`.
