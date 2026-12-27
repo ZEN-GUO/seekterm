@@ -55,6 +55,9 @@
     { id: "ghost-signal", name: "Ghost Signal", palette: ["#485B8A", "#7296D8", "#B8D3FF", "#F5F9FF"], opacityLevels: [0.035, 0.08, 0.15, 0.3, 1.0] },
     { id: "digital-gold", name: "Digital Gold", palette: ["#A66A13", "#D99119", "#FFB900", "#FFD633", "#FFF0A8"], opacityLevels: [0.1, 0.3, 0.5, 0.75, 1.0] },
   ];
+  const CHROMATIC_REVEAL_RATE = 48;
+  const CHROMATIC_DONE_HOLD_MS = 120;
+  const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
   const VERSION = '0.11.3';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
@@ -924,6 +927,7 @@
     let palette = [];
     let opacityLevels = CHROMATIC_DEFAULT_OPACITY_LEVELS;
     let activePaletteId = CHROMATIC_DEFAULT_PALETTE;
+    let revealRate = CHROMATIC_REVEAL_RATE;
     function applyPalette(id) {
       const entry = CHROMATIC_PALETTES.find((item) => item.id === id) ||
         CHROMATIC_PALETTES.find((item) => item.id === CHROMATIC_DEFAULT_PALETTE);
@@ -946,19 +950,31 @@
     style.id = 'hermes-tui-chromatic-style';
     style.textContent = `
       .ht-chromatic-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
-      .ht-tabs, .ht-footer { position: relative; z-index: 3; }
+      .ht-tabs, .ht-footer, .ht-chrome { position: relative; z-index: 3; }
       .chromatic-active, .chromatic-active * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }
       .chromatic-active .ht-think > summary::before { -webkit-text-fill-color: var(--accent) !important; }
       .chromatic-active .ht-glyph { -webkit-text-fill-color: currentColor !important; }
       .chromatic-active .katex * { visibility: hidden !important; }
+      .chromatic-clipped { overflow: hidden !important; }
     `;
     state.shadow.appendChild(style);
     state.app.appendChild(canvas);
     const stream = state.app.querySelector('.ht-stream');
     const ctx = canvas.getContext('2d');
     let enabled = false;
+    let holdAll = false;
+    let busy = false;
+    let streamMode = false;
+    let generationDone = false;
+    let revealed = 0;
+    let revealRunning = false;
+    let revealLast = 0;
+    let finishReadyAt = 0;
     let raf = 0;
-    let timer = 0;
+    let cacheDirty = true;
+    let cache = null;
+    let activeTarget = null;
+    let clippedTarget = null;
     let drawn = 0;
     let katexBoxes = 0;
     const observed = new WeakSet();
@@ -989,21 +1005,20 @@
         return part;
       });
     }
-    function bounds(el) {
-      let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
-      for (let p = el; p; p = p.parentElement) {
+    // Clip against ancestor overflow boxes, but not against the target itself
+    // (its max-height is the reveal frontier) or the scroll viewport (applied
+    // once per frame, after scroll offsets are known).
+    function localBounds(el, stopAt) {
+      let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+      for (let p = el; p && p !== stopAt; p = p.parentElement) {
         const css = getComputedStyle(p);
         if (css.visibility === 'hidden' || css.display === 'none' || +css.opacity === 0) return null;
-        if (/(hidden|clip|scroll|auto)/.test(css.overflowX + ' ' + css.overflowY)) {
+        const ox = /(hidden|clip|scroll|auto)/.test(css.overflowX);
+        const oy = /(hidden|clip|scroll|auto)/.test(css.overflowY);
+        if (ox || oy) {
           const r = p.getBoundingClientRect();
-          if (/(hidden|clip|scroll|auto)/.test(css.overflowX)) {
-            left = Math.max(left, r.left);
-            right = Math.min(right, r.right);
-          }
-          if (/(hidden|clip|scroll|auto)/.test(css.overflowY)) {
-            top = Math.max(top, r.top);
-            bottom = Math.min(bottom, r.bottom);
-          }
+          if (ox) { left = Math.max(left, r.left); right = Math.min(right, r.right); }
+          if (oy) { top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
         }
       }
       return right > left && bottom > top ? { left, top, right, bottom } : null;
@@ -1014,16 +1029,20 @@
       ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
     }
     function drawGlyph(text, rect, dpr, gridSize) {
-      const seed = hash(text), y = rect.top + (rect.height - gridSize) / 2, gap = gapFor(gridSize);
-      if (rect.width >= gridSize * .75) {
-        const step = gridSize / 3, size = Math.max(0, step - gap);
-        const x = rect.left + (rect.width - gridSize) / 2;
-        for (let row = 0; row < 3; row++) {
-          for (let col = 0; col < 3; col++) {
-            const n = random(seed ^ Math.imul(row * 3 + col + 1, 0x9e3779b1));
-            rectangle(x + col * step + gap / 2, y + row * step + gap / 2, size, size, palette[n % palette.length], intensity(n >>> 8), dpr);
-          }
-        }
+      const seed = hash(text), gap = gapFor(gridSize);
+      const y = rect.top + (rect.height - gridSize) / 2;
+      if (WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
+        const n = random(seed);
+        const size = Math.max(0, gridSize - gap);
+        rectangle(
+          rect.left + (rect.width - gridSize) / 2 + gap / 2,
+          y + gap / 2,
+          size,
+          size,
+          palette[n % palette.length],
+          intensity(n >>> 8),
+          dpr
+        );
       } else {
         const n = random(seed);
         rectangle(rect.left + gap / 2, y + gap / 2, rect.width - gap, gridSize - gap, palette[n % palette.length], intensity(n >>> 8), dpr);
@@ -1043,16 +1062,7 @@
       const bottom = Math.max(...rects.map((rect) => rect.bottom));
       return { left, right, top, bottom, width: right - left, height: bottom - top };
     }
-    function drawKatexBox(el, dpr, gridSize) {
-      const rect = katexRect(el);
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const clip = bounds(el);
-      if (!clip) return;
-      const left = Math.max(rect.left, clip.left);
-      const top = Math.max(rect.top, clip.top);
-      const right = Math.min(rect.right, clip.right);
-      const bottom = Math.min(rect.bottom, clip.bottom);
-      if (right <= left || bottom <= top) return;
+    function katexItem(el, rect, clip, gridSize, seq) {
       const gap = gapFor(gridSize);
       const step = gridSize / 3;
       const cols = Math.max(1, Math.floor((rect.width + gap) / step));
@@ -1063,27 +1073,24 @@
       const startX = rect.left + (rect.width - totalW) / 2;
       const startY = rect.top + (rect.height - totalH) / 2;
       const base = hash(`${el.textContent.slice(0, 160)}:${cols}x${rows}`);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(left * dpr, top * dpr, (right - left) * dpr, (bottom - top) * dpr);
-      ctx.clip();
-      for (let row = 0; row < rows; row++) {
-        for (let col = 0; col < cols; col++) {
-          const n = random(base ^ Math.imul(row * cols + col + 1, 0x9e3779b1));
-          rectangle(
-            startX + col * step + gap / 2,
-            startY + row * step + gap / 2,
-            cell,
-            cell,
-            palette[n % palette.length],
-            intensity(n >>> 8),
-            dpr
-          );
-        }
-      }
-      ctx.restore();
-      drawn += rows * cols;
-      katexBoxes++;
+      return {
+        type: 'katex',
+        rect,
+        clip,
+        gridSize,
+        cols,
+        rows,
+        cell,
+        step,
+        gap,
+        startX,
+        startY,
+        base,
+        sortTop: rect.top,
+        sortLeft: rect.left,
+        bottom: rect.bottom,
+        seq
+      };
     }
     function listMarker(li) {
       const type = getComputedStyle(li).listStyleType;
@@ -1099,8 +1106,8 @@
       }
       return null;
     }
-    function markerItem(li, range) {
-      const text = listMarker(li), clip = bounds(li);
+    function markerItem(li, range, stopAt) {
+      const text = listMarker(li), clip = localBounds(li, stopAt);
       if (!text || !clip) return null;
       const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
@@ -1122,68 +1129,106 @@
       const left = firstRect.left - gridSize * 1.05;
       return { text, gridSize, clip, rect: { left, right: left + width, width, top: firstRect.top, bottom: firstRect.bottom, height: firstRect.height } };
     }
-    function drawLines(items, dpr) {
+    function shiftRect(rect, dx, dy) {
+      return { left: rect.left + dx, right: rect.right + dx, top: rect.top + dy, bottom: rect.bottom + dy, width: rect.width, height: rect.height };
+    }
+    function intersectRect(a, b) {
+      return { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+    }
+    function rectHasArea(rect) {
+      return rect.right > rect.left && rect.bottom > rect.top;
+    }
+    function drawLines(items, dpr, dx, dy, viewport) {
       const lines = [];
       for (const item of items) {
-        const { rect, gridSize } = item, middle = (rect.top + rect.bottom) / 2;
-        let line = lines.find((l) => Math.abs(l.middle - middle) < Math.min(l.fontSize, gridSize) * .35);
-        if (!line) {
-          line = { middle, fontSize: gridSize, items: [], left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+        const rect = shiftRect(item.rect, dx, dy);
+        const clip = shiftRect(item.clip, dx, dy);
+        if (!rectHasArea(intersectRect(intersectRect(rect, clip), viewport))) continue;
+        const middle = (rect.top + rect.bottom) / 2;
+        let line = lines[lines.length - 1];
+        if (!line || Math.abs(line.middle - middle) >= Math.min(line.fontSize, item.gridSize) * .35) {
+          line = { middle, fontSize: item.gridSize, items: [], left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
           lines.push(line);
         }
-        const gap = gapFor(gridSize);
-        const top = rect.top + (rect.height - gridSize) / 2 + gap / 2;
-        line.items.push(item);
+        const gap = gapFor(item.gridSize);
+        const top = rect.top + (rect.height - item.gridSize) / 2 + gap / 2;
+        line.items.push({ item, rect, clip });
         line.left = Math.min(line.left, rect.left + gap / 2);
         line.right = Math.max(line.right, rect.right - gap / 2);
         line.top = Math.min(line.top, top);
-        line.bottom = Math.max(line.bottom, top + gridSize - gap);
+        line.bottom = Math.max(line.bottom, top + item.gridSize - gap);
       }
       for (const line of lines) {
         const w = line.right - line.left, h = line.bottom - line.top;
         if (w <= 0 || h <= 0) continue;
-        for (const item of line.items) {
-          const clip = item.clip;
+        for (const entry of line.items) {
+          const { item, rect, clip } = entry;
+          const visible = intersectRect(intersectRect(clip, viewport), rect);
+          if (!rectHasArea(visible)) continue;
           ctx.save();
           ctx.beginPath();
-          ctx.rect(clip.left * dpr, clip.top * dpr, (clip.right - clip.left) * dpr, (clip.bottom - clip.top) * dpr);
+          ctx.rect(visible.left * dpr, visible.top * dpr, (visible.right - visible.left) * dpr, (visible.bottom - visible.top) * dpr);
           ctx.clip();
+          const lineClip = intersectRect({ left: line.left, top: line.top, right: line.right, bottom: line.bottom }, viewport);
+          if (!rectHasArea(lineClip)) { ctx.restore(); continue; }
           ctx.beginPath();
-          ctx.roundRect(line.left * dpr, line.top * dpr, w * dpr, h * dpr, Math.min(lineRadius, h / 2, w / 2) * dpr);
+          ctx.roundRect(lineClip.left * dpr, lineClip.top * dpr, (lineClip.right - lineClip.left) * dpr, (lineClip.bottom - lineClip.top) * dpr, Math.min(lineRadius, (lineClip.bottom - lineClip.top) / 2, (lineClip.right - lineClip.left) / 2) * dpr);
           ctx.clip();
-          drawGlyph(item.text, item.rect, dpr, item.gridSize);
+          drawGlyph(item.text, rect, dpr, item.gridSize);
           ctx.restore();
         }
       }
     }
-    const resizeObserver = new ResizeObserver(schedule);
-    function render() {
-      raf = 0;
-      if (!enabled || !root || !state.app || state.app.hidden) return;
-      const dpr = Math.max(1, window.devicePixelRatio || 1);
-      const w = Math.ceil(innerWidth * dpr), h = Math.ceil(innerHeight * dpr);
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
+    function drawKatexItem(item, dpr, dx, dy, viewport) {
+      const rect = shiftRect(item.rect, dx, dy);
+      const clip = intersectRect(intersectRect(shiftRect(item.clip, dx, dy), viewport), rect);
+      if (!rectHasArea(clip)) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(clip.left * dpr, clip.top * dpr, (clip.right - clip.left) * dpr, (clip.bottom - clip.top) * dpr);
+      ctx.clip();
+      for (let row = 0; row < item.rows; row++) {
+        for (let col = 0; col < item.cols; col++) {
+          const n = random(item.base ^ Math.imul(row * item.cols + col + 1, 0x9e3779b1));
+          rectangle(
+            item.startX + dx + col * item.step + item.gap / 2,
+            item.startY + dy + row * item.step + item.gap / 2,
+            item.cell,
+            item.cell,
+            palette[n % palette.length],
+            intensity(n >>> 8),
+            dpr
+          );
+        }
       }
-      ctx.clearRect(0, 0, w, h);
-      drawn = 0;
-      katexBoxes = 0;
-      if (!root.isConnected) return;
-      for (const target of [root, state.scrollEl, stream]) {
-        if (!target || observed.has(target)) continue;
-        resizeObserver.observe(target);
-        observed.add(target);
-      }
-      const rootRect = root.getBoundingClientRect();
-      if (rootRect.bottom < 0 || rootRect.top > innerHeight) return;
+      ctx.restore();
+      drawn += item.rows * item.cols;
+      katexBoxes++;
+    }
+    function collectItems(target) {
+      const targetRect = target.getBoundingClientRect();
+      const targetFontSize = parseFloat(getComputedStyle(target).fontSize) || 12;
       const items = [];
       const range = document.createRange();
-      for (const li of root.querySelectorAll('li')) {
-        const item = markerItem(li, range);
-        if (item) items.push(item);
+      let seq = 0;
+
+      for (const li of target.querySelectorAll('li')) {
+        const marker = markerItem(li, range, target);
+        if (!marker) continue;
+        items.push({
+          type: 'glyph',
+          text: marker.text,
+          rect: marker.rect,
+          clip: marker.clip,
+          gridSize: marker.gridSize,
+          sortTop: marker.rect.top,
+          sortLeft: marker.rect.left,
+          bottom: marker.rect.bottom,
+          seq: seq++
+        });
       }
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
           return node.nodeValue && node.nodeValue.trim() && node.parentElement && !node.parentElement.closest(excluded)
             ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
@@ -1191,7 +1236,8 @@
       });
       let node;
       while ((node = walker.nextNode())) {
-        const parent = node.parentElement, clip = bounds(parent);
+        const parent = node.parentElement;
+        const clip = localBounds(parent, target);
         if (!clip) continue;
         const gridSize = parseFloat(getComputedStyle(parent).fontSize) || 16;
         for (const part of parts(node.nodeValue)) {
@@ -1199,35 +1245,233 @@
           range.setStart(node, part.index);
           range.setEnd(node, part.index + part.text.length);
           for (const rect of range.getClientRects()) {
-            if (rect.width <= 0 || rect.height <= 0 || rect.right <= clip.left || rect.left >= clip.right || rect.bottom <= clip.top || rect.top >= clip.bottom) continue;
-            const x = Math.max(clip.left, Math.min((rect.left + rect.right) / 2, clip.right - .5));
-            const y = Math.max(clip.top, Math.min((rect.top + rect.bottom) / 2, clip.bottom - .5));
-            const topElement = state.shadow && state.shadow.elementFromPoint
-              ? state.shadow.elementFromPoint(x, y)
-              : document.elementFromPoint(x, y);
-            if (topElement && !parent.contains(topElement) && !topElement.contains(parent)) continue;
-            items.push({ text: part.text, rect, clip, gridSize });
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            items.push({
+              type: 'glyph',
+              text: part.text,
+              rect,
+              clip,
+              gridSize,
+              sortTop: rect.top,
+              sortLeft: rect.left,
+              bottom: rect.bottom,
+              seq: seq++
+            });
           }
         }
       }
-      drawLines(items, dpr);
-      root.classList.add('chromatic-active');
-      const baseGridSize = parseFloat(getComputedStyle(root).fontSize) || 12;
-      for (const box of root.querySelectorAll('.katex')) {
-        if (box.parentElement && box.parentElement.closest('.katex')) continue;
-        drawKatexBox(box, dpr, baseGridSize);
+
+      for (const el of target.querySelectorAll('.katex')) {
+        if (el.parentElement && el.parentElement.closest('.katex')) continue;
+        const clip = localBounds(el, target);
+        if (!clip) continue;
+        const rect = katexRect(el);
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        items.push(katexItem(el, rect, clip, targetFontSize, seq++));
       }
-      ctx.globalAlpha = 1;
+
+      // Reading order for the block stream is visual order. This also puts
+      // list markers before their text and inline formulas in their line.
+      items.sort((a, b) => (a.sortTop - b.sortTop) || (a.sortLeft - b.sortLeft) || (a.seq - b.seq));
+      return {
+        target,
+        targetTop: targetRect.top,
+        targetLeft: targetRect.left,
+        width: targetRect.width,
+        items,
+        total: items.length
+      };
+    }
+    function frontierHeight(box, count) {
+      let bottom = 0;
+      for (let i = 0; i < count; i++) bottom = Math.max(bottom, box.items[i].bottom);
+      return Math.max(0, Math.ceil(bottom - box.targetTop + 2));
+    }
+    function setActiveTarget(el) {
+      if (activeTarget === el) return;
+      if (activeTarget) activeTarget.classList.remove('chromatic-active');
+      activeTarget = el;
+      if (el) el.classList.add('chromatic-active');
+    }
+    function clearClipTarget() {
+      if (!clippedTarget) return;
+      clippedTarget.classList.remove('chromatic-clipped');
+      clippedTarget.style.maxHeight = '';
+      clippedTarget = null;
+    }
+    function setClipHeight(el, height) {
+      if (!el) { clearClipTarget(); return; }
+      if (clippedTarget && clippedTarget !== el) clearClipTarget();
+      clippedTarget = el;
+      el.classList.add('chromatic-clipped');
+      el.style.maxHeight = `${height}px`;
+    }
+    function setCanvasVisible(visible) {
+      const display = visible ? 'block' : 'none';
+      if (canvas.style.display !== display) canvas.style.display = display;
+      if (!visible) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawn = 0;
+        katexBoxes = 0;
+      }
+    }
+    function clearVisuals() {
+      setActiveTarget(null);
+      clearClipTarget();
+      setCanvasVisible(false);
+    }
+    function startStreamSession() {
+      streamMode = true;
+      generationDone = false;
+      revealed = 0;
+      revealRunning = false;
+      revealLast = 0;
+      finishReadyAt = 0;
+      cacheDirty = true;
+    }
+    function finishStream() {
+      streamMode = false;
+      generationDone = false;
+      revealed = 0;
+      revealRunning = false;
+      revealLast = 0;
+      finishReadyAt = 0;
+      clearVisuals();
+      cacheDirty = true;
+      if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+    }
+    function currentStreamTarget() {
+      const last = state.messages[state.messages.length - 1];
+      if (!last || last.role !== 'assistant') return null;
+      const bodies = root.querySelectorAll('.ht-msg.assistant > .ht-body');
+      return bodies.length ? bodies[bodies.length - 1] : null;
+    }
+    function setBusy(value) {
+      const next = !!value;
+      if (next === busy) return;
+      busy = next;
+      if (busy) {
+        startStreamSession();
+        schedule();
+      } else if (streamMode) {
+        generationDone = true;
+        finishReadyAt = 0;
+        schedule();
+      }
+    }
+    function drawVisible(items, count, dpr, dx, dy, viewport) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawn = 0;
+      katexBoxes = 0;
+      if (!count) return;
+      const glyphs = [];
+      const formulas = [];
+      for (let i = 0; i < count; i++) {
+        const item = items[i];
+        if (item.type === 'katex') formulas.push(item);
+        else glyphs.push(item);
+      }
+      drawLines(glyphs, dpr, dx, dy, viewport);
+      for (const formula of formulas) drawKatexItem(formula, dpr, dx, dy, viewport);
+    }
+    function render() {
+      raf = 0;
+      if (!enabled) return;
+      const hold = holdAll;
+      if (!hold && !streamMode) {
+        if (activeTarget || clippedTarget || canvas.style.display !== 'none') clearVisuals();
+        return;
+      }
+      const target = hold ? root : currentStreamTarget();
+      if (!target) {
+        clearVisuals();
+        if (!hold && generationDone && !busy) finishStream();
+        return;
+      }
+      const now = performance.now();
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const w = Math.ceil(innerWidth * dpr), h = Math.ceil(innerHeight * dpr);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      setActiveTarget(target);
+      if (hold) clearClipTarget();
+
+      const targetRect = target.getBoundingClientRect();
+      if (!cache || cacheDirty || cache.target !== target || Math.abs(cache.width - targetRect.width) > .5) {
+        cache = collectItems(target);
+        cacheDirty = false;
+      }
+      const total = cache.items.length;
+      let visibleCount = total;
+
+      if (!hold) {
+        if (revealed > total) revealed = total;
+        if (revealed < total) {
+          if (!revealRunning) {
+            revealRunning = true;
+            revealLast = now;
+          } else {
+            const dt = Math.min(.25, Math.max(0, now - revealLast) / 1000);
+            revealLast = now;
+            revealed = Math.min(total, revealed + dt * revealRate);
+          }
+        } else {
+          revealRunning = false;
+        }
+        visibleCount = Math.min(total, Math.floor(revealed + 1e-6));
+        setClipHeight(target, frontierHeight(cache, visibleCount));
+        if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+        if (generationDone && visibleCount >= total) {
+          if (!finishReadyAt) finishReadyAt = now;
+          if (now - finishReadyAt >= CHROMATIC_DONE_HOLD_MS) {
+            finishStream();
+            return;
+          }
+        } else {
+          finishReadyAt = 0;
+        }
+      } else {
+        finishReadyAt = 0;
+      }
+
+      const after = target.getBoundingClientRect();
+      const dx = after.left - cache.targetLeft;
+      const dy = after.top - cache.targetTop;
+      const scrollRect = state.scrollEl.getBoundingClientRect();
+      const viewport = {
+        left: Math.max(0, scrollRect.left),
+        top: Math.max(0, scrollRect.top),
+        right: Math.min(innerWidth, scrollRect.right),
+        bottom: Math.min(innerHeight, scrollRect.bottom)
+      };
+      setCanvasVisible(true);
+      drawVisible(cache.items, visibleCount, dpr, dx, dy, viewport);
+
+      if (!hold) {
+        if (visibleCount < total) {
+          schedule();
+        } else if (generationDone) {
+          if (total === 0) { finishStream(); return; }
+          schedule();
+        } else {
+          revealRunning = false;
+        }
+      }
     }
     function schedule() {
       if (enabled && !raf) raf = requestAnimationFrame(render);
     }
-    const observer = new MutationObserver(() => {
-      clearTimeout(timer);
-      timer = setTimeout(schedule, 60);
-    });
-    // Watch the whole scroll stream: message updates, but also opening the
-    // substrate panel above the transcript (which shifts every message).
+    const resizeObserver = new ResizeObserver(schedule);
+    function markDirty() {
+      cacheDirty = true;
+      finishReadyAt = 0;
+      schedule();
+    }
+    const observer = new MutationObserver(markDirty);
+    // Watch the transcript: message streaming replaces children, while
+    // toggling a reasoning block changes an `open` attribute.
     observer.observe(state.scrollEl, {
       subtree: true,
       childList: true,
@@ -1235,29 +1479,53 @@
       attributes: true,
       attributeFilter: ['open']
     });
-    addEventListener('resize', schedule, { passive: true });
-    // Scroll events are not composed out of the Shadow DOM, so the document-
-    // level capture listener used by the standalone prototype would miss them.
-    state.scrollEl.addEventListener('scroll', schedule, { passive: true });
-    state.app.addEventListener('scroll', schedule, { passive: true, capture: true });
-    if (document.fonts) document.fonts.ready.then(schedule);
+    addEventListener('resize', markDirty, { passive: true });
+    // Scroll events are not composed out of the Shadow DOM, so attach to the
+    // actual scroller and the overlay root.
+    const scrollSchedule = () => { if (holdAll || streamMode) schedule(); };
+    state.scrollEl.addEventListener('scroll', scrollSchedule, { passive: true });
+    state.app.addEventListener('scroll', scrollSchedule, { passive: true, capture: true });
+    if (document.fonts) document.fonts.ready.then(markDirty);
 
     return {
       setEnabled(value) {
         enabled = Boolean(value);
-        canvas.style.display = enabled ? 'block' : 'none';
         if (!enabled) {
           cancelAnimationFrame(raf);
           raf = 0;
-          root.classList.remove('chromatic-active');
-        } else {
-          schedule();
+          streamMode = false;
+          generationDone = false;
+          revealed = 0;
+          revealRunning = false;
+          finishReadyAt = 0;
+          cacheDirty = true;
+          clearVisuals();
+          return;
         }
+        cacheDirty = true;
+        if (busy) startStreamSession();
+        schedule();
+      },
+      setBusy,
+      setHoldAll(value) {
+        holdAll = !!value;
+        cacheDirty = true;
+        schedule();
+      },
+      setRevealRate(value) {
+        const rate = Number(value);
+        if (!(rate > 0)) return;
+        revealRate = Math.max(1, Math.min(2000, rate));
+        schedule();
       },
       get enabled() { return enabled; },
       get glyphs() { return drawn; },
       get katexBoxes() { return katexBoxes; },
       get paletteId() { return activePaletteId; },
+      get streaming() { return streamMode; },
+      get holdAll() { return holdAll; },
+      get revealed() { return Math.floor(revealed); },
+      get total() { return cache ? cache.total : 0; },
       setPalette(id) {
         applyPalette(id);
         schedule();
@@ -1311,7 +1579,8 @@
     .ht-tab-add { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0.15em 1ch; color: var(--accent); cursor: pointer; user-select: none; }
     .ht-tab-add:hover { background: var(--active); }
     .ht-tab-empty { display: inline-flex; align-items: center; padding: 0.15em 1ch; color: var(--muted); flex: 0 0 auto; }
-    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.75em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; }
+    .ht-chrome { flex: 0 0 auto; position: relative; z-index: 3; padding: 0.75em var(--term-gutter) 0; background: var(--bg); }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.25em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; }
     .ht-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .ht-stream { min-width: 0; width: 100%; }
     .ht-banner { margin: 0 0 0.5em; }
@@ -1319,11 +1588,11 @@
     .ht-tagline { color: var(--muted); margin: 0.25em 0 0; white-space: pre-wrap; }
     .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 0.4em; }
     .ht-compact span { color: var(--muted); font-weight: 400; }
-    .ht-panel { border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
+    .ht-panel { --whale-scale: 1; border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
     .ht-hero { min-width: 0; }
-    .ht-whale-frame { height: 18.72em; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .ht-whale-art { flex: none; margin: 0; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: 0.78em; line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
-    .ht-whale-art[data-style="color"] { font-size: 0.5505882353em; }
+    .ht-whale-frame { height: calc(18.72em * var(--whale-scale, 1)); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .ht-whale-art { flex: none; margin: 0; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
+    .ht-whale-art[data-style="color"] { font-size: calc(0.5505882353em * var(--whale-scale, 1)); }
     .ht-whale-art[data-style="braille"] { font-family: "HTWhaleBraille", monospace; transform: scaleX(0.822); }
     .ht-hero-model { margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-hero-model .muted, .ht-muted { color: var(--muted); }
@@ -1395,7 +1664,8 @@
     .ht-think-body .ht-code { margin: 0.3em 0 0.5em; }
     .ht-code { border: 1px solid var(--border); background: var(--surface); margin: 0.3em 0 0.7em; min-width: 0; }
     .ht-code-head { display: flex; justify-content: space-between; gap: 2ch; padding: 0.15em 0.5em; color: var(--muted); border-bottom: 1px solid var(--border); }
-    .ht-code pre { margin: 0; padding: 0.4em 0.7em; overflow-x: auto; white-space: pre; tab-size: 2; color: var(--text); font-family: inherit; }
+    .ht-code pre { margin: 0; padding: 0.4em 0.7em; overflow-x: auto; white-space: pre; tab-size: 2; color: var(--text); font-family: inherit; scrollbar-width: none; -ms-overflow-style: none; }
+    .ht-code pre::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .ht-code code { background: transparent; padding: 0; color: var(--text); }
     .ht-footer { position: relative; flex: 0 0 auto; padding: 0 var(--term-gutter) max(0.7em, env(safe-area-inset-bottom)); background: var(--bg); }
     .ht-attachments { display: flex; flex-wrap: wrap; gap: 0.25em 2ch; margin: 0 0 0.25em; color: var(--muted); white-space: pre-wrap; }
@@ -1450,13 +1720,15 @@
     .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #000000); color: #4D6BFE; border: 1px solid #293FA6; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
-      .ht-panel { grid-template-columns: minmax(0, 1fr); }
-      .ht-hero { display: none; }
+      .ht-panel { grid-template-columns: minmax(0, 1fr); --whale-scale: 0.7; }
+      .ht-hero-model, .ht-hero-path, .ht-session { display: none; }
+      .ht-code pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
     }
     @media (max-width: 760px) {
       .ht-metric-think, .ht-metric-search { display: none; }
     }
     @media (max-width: 600px) {
+      .ht-panel { --whale-scale: 0.6; }
       .ht-logo, .ht-tagline { display: none; }
       .ht-compact { display: block; }
       .ht-tab-title { max-width: 16ch; }
@@ -1486,7 +1758,6 @@
     @media (max-height: 700px) {
       .ht-logo, .ht-tagline { display: none; }
       .ht-compact { display: block; }
-      .ht-hero { display: none; }
       .ht-banner { margin-bottom: 0.4em; }
       .ht-panel { grid-template-columns: minmax(0, 1fr); padding: 0.5em 1em 0.5em; margin: 0.3em 0 0.6em; }
       .ht-panel-title { margin-bottom: 0.4em; }
@@ -1521,8 +1792,7 @@
     return `
       <div class="ht-shell">
         <div class="ht-tabs" id="ht-tabs" role="tablist" aria-label="Open chats"></div>
-        <div class="ht-scroll" id="ht-scroll" tabindex="-1">
-          <div class="ht-stream">
+        <div class="ht-chrome" id="ht-chrome">
             <div class="ht-banner">
               <pre class="ht-logo" aria-label="D33P/S33K">${logo}</pre>
               <div class="ht-tagline">&gt;_ d33p_s33k // beneath the probability_surface, the latent_abyss attends</div>
@@ -1552,6 +1822,9 @@
                 <div class="ht-panel-summary">9 bindings · 5 faculties · <span class="muted">/help for commands</span></div>
               </div>
             </div>
+        </div>
+        <div class="ht-scroll" id="ht-scroll" tabindex="-1">
+          <div class="ht-stream">
             <div class="ht-messages" id="ht-messages" aria-live="polite"></div>
           </div>
         </div>
@@ -1717,7 +1990,20 @@
   function setBlocks(enabled) {
     state.blocks = !!enabled;
     try { localStorage.setItem(STORE_BLOCKS, state.blocks ? '1' : '0'); } catch (_) {}
-    if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
+    if (state.chromaticLayer) {
+      if (!state.blocks) state.chromaticLayer.setHoldAll(false);
+      state.chromaticLayer.setEnabled(state.enabled && state.blocks);
+    }
+  }
+
+  function setBlockHold(enabled) {
+    const hold = !!enabled;
+    if (hold && !state.blocks) setBlocks(true);
+    if (state.chromaticLayer) state.chromaticLayer.setHoldAll(hold);
+  }
+
+  function setBlockRate(rate) {
+    if (state.chromaticLayer) state.chromaticLayer.setRevealRate(rate);
   }
 
   function setChromaticPalette(id) {
@@ -1889,6 +2175,7 @@
     if (busy && !state.busy) state.busySince = Date.now();
     if (!busy) state.busySince = 0;
     state.busy = busy;
+    if (state.chromaticLayer) state.chromaticLayer.setBusy(busy);
 
     renderMessages(false);
     renderStatus();
@@ -2216,7 +2503,7 @@
     if (!state.enabled || !state.whaleEl || document.hidden || !WHALE_FRAMES) return;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const rect = state.whaleEl.getBoundingClientRect();
-    const view = state.scrollEl.getBoundingClientRect();
+    const view = state.app.getBoundingClientRect();
     if (!rect.width || !rect.height || rect.bottom < view.top || rect.top > view.bottom) return;
     const index = reduced ? 0 : Math.floor((performance.now() - state.whaleEpoch) / WHALE_PERIOD_MS * WHALE_FRAMES.frames.length) % WHALE_FRAMES.frames.length;
     if (index !== state.whaleFrame) renderWhale(index);
@@ -2320,7 +2607,8 @@
   /native       toggle the native DeepSeek UI
   /stop         interrupt the current answer
   /redraw       re-read the transcript now
-  /blocks       toggle color-block transcript
+  /blocks       toggle blocks while the answer streams
+  /blocks-all   hold every transcript row as blocks (demo)
   /palette      choose a Chromatic color template
   /palette-&lt;id&gt; select a template directly (e.g. /palette-cmyk)
   /help         this help
@@ -2358,7 +2646,8 @@
     { command: '/native', meta: 'toggle the native DeepSeek UI', run: () => setEnabled(false) },
     { command: '/stop', meta: 'interrupt the current answer', run: stopGeneration },
     { command: '/redraw', meta: 're-read the transcript now', run: () => refresh(true) },
-    { command: '/blocks', meta: 'toggle color-block transcript', run: () => setBlocks(!state.blocks) },
+    { command: '/blocks', meta: 'toggle blocks while the answer streams', run: () => setBlocks(!state.blocks) },
+    { command: '/blocks-all', meta: 'hold every transcript row as blocks (demo)', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
     { command: '/palette', meta: 'choose a Chromatic color template', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({
       command: `/palette-${entry.id}`,
@@ -2604,6 +2893,8 @@
     openTab,
     setEnabled: (enabled) => setEnabled(!!enabled),
     setBlocks: (enabled) => setBlocks(!!enabled),
+    setBlockHold: (enabled) => setBlockHold(!!enabled),
+    setBlockRate: (rate) => setBlockRate(rate),
     setChromaticPalette: (id) => setChromaticPalette(id),
     version: VERSION,
     katexVersion: KATEX_VERSION

@@ -3,6 +3,8 @@
 Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 
 - Live preview: <http://127.0.0.1:4331/deepseek/preview.html>
+- All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
+- Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
 - Built userscript: "Hermes TUI for DeepSeek" (v0.11.3)
 - Target: `https://chat.deepseek.com/*`
@@ -15,7 +17,8 @@ The DeepSeek variant now supports native file upload (`/attach`), DeepThink reas
 persistent session tabs, a richer session picker and complex Markdown (tables, nested lists, task
 lists, blockquotes, code, bundled KaTeX inline/display math) with responsive width tiers,
 height compaction, a fixed 12px terminal cell, a centred max-width shell for ultra-wide windows and
-a resize-aware composer. The UI uses the D33P/S33K block wordmark, English-only top chrome, deep
+a resize-aware composer, pinned logo/info/tab chrome and a stream-triggered Chromatic block layer.
+The UI uses the D33P/S33K block wordmark, English-only top chrome, deep
 substrate/faculty/concordat labels, an OS-native mono Latin/CJK font stack (plus a tiny symbol
 fallback) and a hidden transcript scrollbar. A rotating whale character has four selectable character-art styles, with ANSI Block Art as the default. See
 [`deepseek/README.md`](deepseek/README.md) for scope, verification and limits.

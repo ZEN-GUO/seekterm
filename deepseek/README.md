@@ -41,39 +41,47 @@ is the main variant; the ChatGPT version is archived at
   72-frame animation is embedded in the generated script (42 × 30 cells for
   monochrome, 60 × 42 for color), with no runtime WebGL or
   network request. Reduced-motion displays a still frame; animation is skipped when
-  the art is off-screen or the native UI is shown. As with the old caduceus, the hero
-  is hidden at widths ≤920px and heights ≤700px. The original art is preserved at
+  the art is off-screen or the native UI is shown. The hero remains visible at narrow widths and
+  scales down (`0.7×` at ≤920px, `0.6×` at ≤600px); the panel still drops below 600px height.
+  The original art is preserved at
   [`assets/whale/caduceus.txt`](assets/whale/caduceus.txt).
 - **Interface** — `D33P/S33K` block wordmark, `>_ d33p_s33k // beneath the
   probability_surface, the latent_abyss attends` tagline, DeepSeek Web Substrate / DeepSeek Faculty
   Matrix / Overlay Concordat sections, English-only top chrome, whale-art panel, palette, rule/status
   line, command palette (`Ctrl+K`), slash completion, `/new`, `/model`, `/think`, `/search`,
   `/attach`, `/detach`, `/sessions`, `/native`, `/stop`, `/redraw`, `/blocks`, `/palette`,
-  `/palette-<id>`, `/help`, `/quit`, and native
+  `/palette-<id>`, `/blocks-all`, `/help`, `/quit`, and native
   toggle (`Alt+Shift+H` plus the `>_ DEEPSEEK` return pill).
 - **DeepSeek blue theme** — the UI uses the eleven-colour palette `#000000` background,
   `#090C16` surface, `#293FA6` borders/active rows, `#4D6BFE` primary, `#7690FF` accent,
   `#A5B5FF` labels, `#D5D9E5` text, `#697386` muted text, `#69DBA8` success, `#F5BF65` warning
   and `#F87185` error. The six-row wordmark fades `#4D6BFE → #7690FF → #A5B5FF`.
-- **Chromatic transcript (experimental)** — `/blocks` toggles a Canvas layer adapted from
-  `../chromatic/engine.js`. It replaces only `#ht-messages` with sparse 3×3 cells for
-  full-width characters and half-width bars for narrow characters; the tab strip, logo, substrate
-  panel, status line and composer stay normal text. The Canvas is clipped/stacked above the
-  transcript and redraws on scroll, resize, streaming and panel-toggle layout changes. Message
-  glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable. Each KaTeX formula is hidden as a unit and
-  replaced by a uniform multi-row/multi-column block grid over the formula's rendered content box;
-  the cell size matches the surrounding text blocks. `/palette` opens the 16-template picker from
-  `chromatic-palettes.md`; `/palette-<id>` selects a template directly. The default template is
-  **CMYK** (`/palette-cmyk`), including the regular five-level opacity ladder; special templates use
-  their own `opacityLevels`. Palette choice is stored in `localStorage` and is independent of the
-  DeepSeek-blue UI theme. Block mode is on by default.
+- **Chromatic streaming blocks (experimental)** — `/blocks` toggles the Canvas layer adapted from
+  `../chromatic/engine.js`. It is not a permanent block mode: during the current assistant answer's
+  stream, only that answer's `.ht-body` is replaced by sparse blocks and the live answer is clipped
+  to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each; Latin
+  and narrow characters remain half-width bars. Wide-glyph selection uses Unicode rather than font
+  metrics, so mixed Chinese/English paragraphs keep a stable classification. Message glyphs
+  (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
+  Blocks are revealed in reading order at a fixed **48 glyphs/second** ceiling. If the model
+  finishes first, the queued blocks keep flowing; after the queue drains and a short hold, all
+  blocks return to text together. The layer caches target geometry and only draws visible blocks;
+  scroll, resize and layout changes redraw from the cache. Each KaTeX formula is hidden as a unit
+  and replaced by a uniform multi-row/multi-column block grid. `/blocks-all` holds the whole
+  transcript as blocks for inspection/demo (session-only, off by default).
+  `/palette` opens the 16-template picker from `chromatic-palettes.md`; `/palette-<id>` selects a
+  template directly. The default template is **CMYK** (`/palette-cmyk`), including the regular
+  five-level opacity ladder; special templates use their own `opacityLevels`. Palette choice is
+  stored in `localStorage` and is independent of the DeepSeek-blue UI theme.
 - **Responsive layout** — width tiers at 920/760/600/520/390px mirror Hermes' column-based
   component tiers. On top of that, the terminal content is centred in a 1440px max-width shell on
   ultra-wide screens; all interface text, headings and controls use one fixed **12px / 1.4** terminal cell; the decorative art is scaled to fit the panel.
-  Window size changes the number of visible columns/rows and the shell, never the type size. Below
-  600px the D33P/S33K wordmark collapses to the compact brand; short windows compact or
-  hide decorative chrome. The transcript scrollbar is hidden while wheel/trackpad/keyboard
-  scrolling still works. The status rule
+  Window size changes the number of visible columns/rows and the shell, never the type size. The tab
+  strip and the logo/info chrome stay pinned above the transcript scroll area by default. Below
+  600px the D33P/S33K wordmark collapses to the compact brand; the whale hero remains visible at
+  narrow widths and scales down. Short windows compact or hide decorative chrome; narrow code
+  blocks wrap and never show a horizontal scrollbar. The transcript scrollbar is hidden while
+  wheel/trackpad/keyboard scrolling still works. The status rule
   measures its actual rendered width and drops lower-priority fields instead of clipping; the tab
   strip scrolls and keeps the active tab visible; `resize`/`visualViewport` handling re-grows the
   composer and preserves bottom-follow. The interface targets the dense monospace terminal look
@@ -192,8 +200,8 @@ The test chats used for this pass are synthetic and safe to inspect:
   Windows/macOS font-fallback strategy; see its `README.md`.
 - `preview.html` — offline mock with native classes for a bilingual Chinese/English conversation,
   reasoning, complex Markdown, toggles, send/stop icon swap, KaTeX fixtures (inline, integral,
-  aligned, cases, matrix), a LaTeX source block, a file-picker simulation and local fake streaming.
-  It loads the same generated userscript.
+  aligned, cases, matrix), a LaTeX source block, a file-picker simulation, local fake streaming and
+  the two Chromatic demos (`?demo=all`, `?demo=stream`). It loads the same generated userscript.
 - `preview.png`, `preview-palette.png` — offline preview and command palette.
 - `katex-preview.png` — KaTeX inline/display rendering in the offline preview.
 - `responsive-390.png` — compact 390px-wide preview layout.
@@ -216,6 +224,14 @@ python3 -m http.server 4331 --bind 127.0.0.1
 
 The preview never contacts DeepSeek. The userscript only matches `chat.deepseek.com` and operates
 inside the existing DeepSeek tab.
+
+Chromatic demo cases:
+
+- **All blocks** — [`preview.html?demo=all`](preview.html?demo=all) holds the whole transcript as
+  blocks, including the user row, formula grids and code.
+- **Repeated block stream** — [`preview.html?demo=stream`](preview.html?demo=stream) loops a short
+  bilingual answer; its blocks reveal at the capped rate, drain after "generation" ends, return to
+  text, and replay. Append `&rate=96` to speed up or slow down the demo.
 
 ## Development
 
@@ -257,10 +273,11 @@ running a build first.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
 - Long table columns scroll horizontally instead of wrapping.
-- The color-block transcript is a visual layer, not a redaction tool: text remains in the DOM,
-  copy/selection and accessibility tree. It intentionally targets `#ht-messages`; the surrounding
-  TUI chrome and substrate panel remain readable. Very long transcripts redraw more glyphs per
-  scroll frame.
+- Chromatic blocks are a visual layer, not a redaction tool: live text remains in the DOM with
+  transparent fill and stays available to copy/selection and the accessibility tree. During a
+  stream, only the live assistant body is replaced; completed messages remain text. Geometry is
+  cached per target, but a very long live answer still re-measures when its DOM changes. The reveal
+  ceiling is 48 glyphs/second.
 - Retrying, editing or branching messages is not mirrored; use a native DeepSeek control for that.
 - The native composer is the only send path; if DeepSeek changes its textarea or circular send
   control, the overlay reports a warning instead of silently falling back.

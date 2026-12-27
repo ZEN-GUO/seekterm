@@ -250,9 +250,47 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
     event.preventDefault();
     document.title = (a.getAttribute('aria-label') || 'Web harness notes') + ' - DeepSeek';
   }));
+  const demoItems = Array.from({ length: 40 }, (_, index) => {
+    const number = String(index + 1).padStart(2, '0');
+    if (index % 3 === 0) return `<li>块流 ${number}</li>`;
+    if (index % 3 === 1) return `<li>flow ${number}</li>`;
+    return `<li>mix ${number} · 色块</li>`;
+  }).join('');
+  const streamDemoHtml = `
+    <h2>块流演示 / Block stream</h2>
+    <p>这段输出已经完成，但色块队列仍按固定速度出现：每个汉字是一整块方形，英文是细条。</p>
+    <ol>${demoItems}</ol>
+    <p>The replay loops after the text returns. 等队列清空，所有色块一起变回文字。</p>
+  `;
+  const forceBusy = (on) => {
+    if (on) {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      streaming = true;
+      setButtons();
+      return;
+    }
+    stopStreaming();
+  };
+  const prepareStreamDemo = () => {
+    forceBusy(false);
+    messages.innerHTML = '';
+    textarea.value = '';
+    attachments = [];
+    renderAttachments();
+    addMessage('user', '演示：让色块逐个出现，再一起恢复为文字');
+    const row = addMessage('assistant', '');
+    row.querySelector('.ds-markdown').innerHTML = streamDemoHtml;
+    document.title = 'Block stream demo - DeepSeek';
+    setButtons();
+  };
   setTimeout(setButtons, 0);
   return {
     sessionId: 'demo',
+    forceBusy,
+    prepareStreamDemo,
     newChat: () => {
       stopStreaming();
       messages.innerHTML = '';
@@ -266,5 +304,62 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
 })();
 </script>
 <script src="/deepseek/hermes-tui.user.js"></script>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const demo = params.get('demo');
+  if (!demo) return;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const waitFor = async (condition, timeout = 12000) => {
+    const start = performance.now();
+    while (performance.now() - start < timeout) {
+      if (condition()) return true;
+      await wait(50);
+    }
+    return false;
+  };
+  const ready = async () => {
+    await waitFor(() => window.__hermesTui?.state?.built === true);
+    return window.__hermesTui;
+  };
+  if (demo === 'all') {
+    (async () => {
+      const api = await ready();
+      api.setBlocks(true);
+      api.setBlockHold(true);
+      await wait(120);
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const scroll = root.querySelector('#ht-scroll');
+      if (scroll) scroll.scrollTop = 0;
+    })();
+    return;
+  }
+  if (demo === 'stream') {
+    (async () => {
+      const api = await ready();
+      const preview = window.__HERMES_TUI_PREVIEW__;
+      api.setBlocks(true);
+      api.setBlockHold(false);
+      const rate = Number(params.get('rate'));
+      if (rate > 0) api.setBlockRate(rate);
+      preview.prepareStreamDemo();
+      await waitFor(() =>
+        api.state.messages.length === 2 &&
+        api.state.messages[0].role === 'user' &&
+        api.state.messages[0].content.includes('演示：让色块') &&
+        api.state.messages[1].role === 'assistant'
+      );
+      while (true) {
+        preview.forceBusy(true);
+        await waitFor(() => api.state.busy && api.state.chromaticLayer?.streaming, 8000);
+        await wait(300);
+        preview.forceBusy(false);
+        await waitFor(() => api.state.busy === false && !api.state.chromaticLayer?.streaming, 60000);
+        await wait(1200);
+      }
+    })();
+  }
+})();
+</script>
 </body>
 </html>

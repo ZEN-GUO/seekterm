@@ -208,12 +208,66 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(theme.logo[0], 'rgb(77, 107, 254)', 'logo gradient should start at DeepSeek Blue');
     assert.equal(theme.logo[theme.logo.length - 1], 'rgb(165, 181, 255)', 'logo gradient should end at #A5B5FF');
     assert.ok(!theme.logo.includes('rgb(255, 215, 0)'), 'logo gradient should no longer contain gold');
+    const rest = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const canvas = root.querySelector('.ht-chromatic-overlay');
+      const body = root.querySelector('#ht-messages .ht-msg.assistant .ht-body');
+      return {
+        blocks: window.__hermesTui.state.blocks,
+        enabled: window.__hermesTui.state.chromaticLayer?.enabled,
+        messagesActive: root.querySelector('#ht-messages').classList.contains('chromatic-active'),
+        canvasDisplay: canvas ? getComputedStyle(canvas).display : null,
+        bodyFill: body ? getComputedStyle(body).webkitTextFillColor : null,
+        palette: window.__hermesTui.state.chromaticPalette
+      };
+    });
+    assert.equal(rest.blocks, true);
+    assert.equal(rest.enabled, true);
+    assert.equal(rest.messagesActive, false, 'the transcript must stay text at rest');
+    assert.equal(rest.canvasDisplay, 'none', 'the block canvas should stay hidden at rest');
+    assert.notEqual(rest.bodyFill, 'rgba(0, 0, 0, 0)', 'completed answers must stay readable');
+    assert.equal(rest.palette, 'cmyk');
+
+    const pinned = await page.evaluate(async () => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const scroller = root.querySelector('#ht-scroll');
+      const positions = () => ['#ht-tabs', '#ht-chrome', '.ht-banner', '#ht-panel'].map((selector) => {
+        const rect = root.querySelector(selector).getBoundingClientRect();
+        return [rect.top, rect.left];
+      });
+      scroller.scrollTop = 0;
+      const before = positions();
+      scroller.scrollTop = Math.min(240, scroller.scrollHeight - scroller.clientHeight);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const after = positions();
+      return { scrollTop: scroller.scrollTop, before, after };
+    });
+    assert.ok(pinned.scrollTop > 0, 'the transcript should be scrollable for the sticky chrome check');
+    for (let i = 0; i < pinned.before.length; i++) {
+      assert.ok(Math.abs(pinned.before[i][0] - pinned.after[i][0]) <= 1, `chrome ${i} should stay pinned while scrolling`);
+      assert.ok(Math.abs(pinned.before[i][1] - pinned.after[i][1]) <= 1, `chrome ${i} should not drift horizontally`);
+    }
+    await page.evaluate(() => { document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop = 0; });
+
+    await page.locator('#ht-input').fill('/blocks');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__hermesTui.state.blocks === false);
+    assert.equal(await page.evaluate(() => window.__hermesTui.state.chromaticLayer.enabled), false);
+    await page.locator('#ht-input').fill('/blocks');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__hermesTui.state.blocks === true && window.__hermesTui.state.chromaticLayer.enabled === true);
+
+    await page.locator('#ht-input').fill('/blocks-all');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => {
-      const root = document.getElementById('hermes-tui-host')?.shadowRoot;
-      const messages = root?.querySelector('#ht-messages');
-      return messages?.classList.contains('chromatic-active') &&
-        (window.__hermesTui?.state?.chromaticLayer?.glyphs || 0) > 0;
-    }, { timeout: 10000 });
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return window.__hermesTui.state.chromaticLayer?.holdAll === true &&
+        root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        (window.__hermesTui.state.chromaticLayer?.glyphs || 0) > 0;
+    });
+    await page.waitForFunction(() => (window.__hermesTui.state.chromaticLayer?.katexBoxes || 0) > 0);
+    await page.evaluate(() => { document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop = 0; });
+    await page.waitForTimeout(120);
     const blocks = await page.evaluate(() => {
       const root = document.getElementById('hermes-tui-host').shadowRoot;
       const canvas = root.querySelector('.ht-chromatic-overlay');
@@ -244,55 +298,29 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         footerFill: fill('#ht-status')
       };
     });
-    assert.ok(blocks.active, 'the transcript should enter color-block mode');
+    assert.ok(blocks.active, 'the all-blocks demo should activate the transcript');
     assert.ok(blocks.glyphs > 0, 'color blocks should be drawn');
-    assert.ok(blocks.katexBoxes > 0, 'each KaTeX block should be drawn as one block grid');
+    assert.ok(blocks.katexBoxes > 0, 'each visible KaTeX block should be drawn as one block grid');
     assert.equal(blocks.katexChildVisibility, 'hidden', 'KaTeX internals should be replaced by the block grid');
     assert.equal(blocks.canvas?.display, 'block');
     assert.equal(blocks.canvas?.zIndex, '2');
     assert.ok(blocks.canvas?.width >= 1440, 'canvas should cover the viewport at DPR');
     assert.equal(blocks.messagesFill, 'rgba(0, 0, 0, 0)', 'transcript text should be replaced by blocks');
     assert.ok(blocks.glyphItems.some((glyph) => glyph.text === '┊'), 'the assistant message glyph should remain a text glyph');
-    for (const glyph of blocks.glyphItems) {
-      assert.notEqual(glyph.fill, 'rgba(0, 0, 0, 0)', `${glyph.text}: message glyphs should stay readable`);
-    }
+    for (const glyph of blocks.glyphItems) assert.notEqual(glyph.fill, 'rgba(0, 0, 0, 0)', `${glyph.text}: message glyphs should stay readable`);
     for (const [name, fill] of Object.entries({
       tabsFill: blocks.tabsFill,
       panelFill: blocks.panelFill,
       taglineFill: blocks.taglineFill,
       footerFill: blocks.footerFill
-    })) {
-      assert.notEqual(fill, 'rgba(0, 0, 0, 0)', `${name}: top/bottom chrome should remain visible`);
-    }
+    })) assert.notEqual(fill, 'rgba(0, 0, 0, 0)', `${name}: top/bottom chrome should remain visible`);
 
-    await page.locator('#ht-input').fill('/blocks');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => {
-      const root = document.getElementById('hermes-tui-host').shadowRoot;
-      return !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
-        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
-    });
-    const blocksOff = await page.evaluate(() => ({
-      blocks: window.__hermesTui.state.blocks,
-      active: document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-messages').classList.contains('chromatic-active')
-    }));
-    assert.equal(blocksOff.blocks, false, '/blocks should toggle the persisted mode off');
-    assert.equal(blocksOff.active, false);
-
-    await page.locator('#ht-input').fill('/blocks');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => {
-      const root = document.getElementById('hermes-tui-host').shadowRoot;
-      return root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
-        (window.__hermesTui?.state?.chromaticLayer?.glyphs || 0) > 0;
-    });
     const paletteDefault = await page.evaluate(() => ({
       state: window.__hermesTui.state.chromaticPalette,
       layer: window.__hermesTui.state.chromaticLayer?.paletteId
     }));
     assert.equal(paletteDefault.state, 'cmyk', 'CMYK should be the default Chromatic palette');
     assert.equal(paletteDefault.layer, 'cmyk');
-
     await page.locator('#ht-input').fill('/palette');
     await page.keyboard.press('Enter');
     const paletteDialog = page.getByRole('dialog', { name: 'Chromatic Palette' });
@@ -314,6 +342,90 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     await page.locator('#ht-input').fill('/palette-cmyk');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__hermesTui.state.chromaticPalette === 'cmyk');
+
+    await page.locator('#ht-input').fill('/blocks-all');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return window.__hermesTui.state.chromaticLayer?.holdAll === false &&
+        !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
+    });
+
+    await page.evaluate(() => window.__hermesTui.setBlockRate(320));
+    await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(true));
+    await page.waitForFunction(() => window.__hermesTui.state.busy && window.__hermesTui.state.chromaticLayer.streaming);
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return layer.total > 0 && layer.revealed > 0 && layer.revealed < layer.total;
+    }, { timeout: 8000 });
+    const streaming = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const messages = root.querySelector('#ht-messages');
+      const bodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
+      const live = bodies[bodies.length - 1];
+      const canvas = root.querySelector('.ht-chromatic-overlay');
+      const glyph = root.querySelector('.ht-msg.assistant .ht-glyph');
+      return {
+        busy: window.__hermesTui.state.busy,
+        streaming: window.__hermesTui.state.chromaticLayer.streaming,
+        total: window.__hermesTui.state.chromaticLayer.total,
+        revealed: window.__hermesTui.state.chromaticLayer.revealed,
+        liveActive: live.classList.contains('chromatic-active'),
+        liveClipped: live.classList.contains('chromatic-clipped'),
+        liveMaxHeight: live.style.maxHeight,
+        rootActive: messages.classList.contains('chromatic-active'),
+        canvas: getComputedStyle(canvas).display,
+        liveFill: getComputedStyle(live).webkitTextFillColor,
+        glyphFill: glyph ? getComputedStyle(glyph).webkitTextFillColor : null
+      };
+    });
+    assert.ok(streaming.busy && streaming.streaming, 'the live answer should enter block streaming');
+    assert.ok(streaming.total > 0 && streaming.revealed > 0 && streaming.revealed < streaming.total, 'the reveal queue should be mid-stream');
+    assert.equal(streaming.rootActive, false, 'only the live answer should be hidden, not the whole transcript');
+    assert.equal(streaming.liveActive, true);
+    assert.equal(streaming.liveClipped, true, 'the live answer should be clipped to its reveal frontier');
+    assert.notEqual(streaming.liveMaxHeight, '');
+    assert.equal(streaming.canvas, 'block');
+    assert.equal(streaming.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(streaming.glyphFill, 'rgba(0, 0, 0, 0)');
+    await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
+    await page.waitForFunction(() => window.__hermesTui.state.busy === false);
+    await page.waitForTimeout(80);
+    const draining = await page.evaluate(() => ({
+      streaming: window.__hermesTui.state.chromaticLayer.streaming,
+      total: window.__hermesTui.state.chromaticLayer.total,
+      revealed: window.__hermesTui.state.chromaticLayer.revealed,
+      canvas: getComputedStyle(document.getElementById('hermes-tui-host').shadowRoot.querySelector('.ht-chromatic-overlay')).display
+    }));
+    assert.equal(draining.streaming, true, 'the queue should keep flowing after generation ends');
+    assert.ok(draining.revealed < draining.total, 'the capped block queue should still have work left');
+    assert.equal(draining.canvas, 'block');
+    await page.evaluate(() => window.__hermesTui.setBlockRate(2000));
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const live = root.querySelector('.ht-msg.assistant .ht-body');
+      return !window.__hermesTui.state.chromaticLayer.streaming &&
+        !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        !live.classList.contains('chromatic-clipped') &&
+        live.style.maxHeight === '' &&
+        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
+    }, { timeout: 15000 });
+    const restored = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const live = root.querySelector('.ht-msg.assistant .ht-body');
+      return {
+        blocks: window.__hermesTui.state.blocks,
+        fill: getComputedStyle(live).webkitTextFillColor,
+        maxHeight: live.style.maxHeight,
+        holdAll: window.__hermesTui.state.chromaticLayer.holdAll
+      };
+    });
+    assert.equal(restored.blocks, true);
+    assert.equal(restored.holdAll, false);
+    assert.equal(restored.maxHeight, '');
+    assert.notEqual(restored.fill, 'rgba(0, 0, 0, 0)');
+    await page.evaluate(() => window.__hermesTui.setBlockRate(48));
     assert.equal(intro.think, 1, 'the mock reasoning block should render');
     assert.ok(intro.katex >= 2, 'inline and display KaTeX should both render');
     assert.ok(intro.displayMath >= 1, 'display math wrapper should render');
@@ -393,6 +505,9 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         const input = root.querySelector('#ht-input');
         const active = root.querySelector('.ht-tab.active');
         const logo = root.querySelector('.ht-logo');
+        const hero = root.querySelector('.ht-hero');
+        const whaleArt = root.querySelector('.ht-whale-art');
+        const codePre = root.querySelector('.ht-code pre');
         const shellRect = shell.getBoundingClientRect();
         const footerRect = footer.getBoundingClientRect();
         const tabsRect = tabs.getBoundingClientRect();
@@ -403,6 +518,11 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
           font: parseFloat(getComputedStyle(app).fontSize),
           logo: [logo.scrollWidth, logo.clientWidth, getComputedStyle(logo).display],
           panelDisplay: getComputedStyle(panel).display,
+          heroDisplay: getComputedStyle(hero).display,
+          whaleWidth: whaleArt ? Math.round(whaleArt.getBoundingClientRect().width) : 0,
+          codeScrollbar: codePre ? getComputedStyle(codePre).scrollbarWidth : null,
+          codeWhiteSpace: codePre ? getComputedStyle(codePre).whiteSpace : null,
+          codeOverflow: codePre ? [codePre.scrollWidth, codePre.clientWidth] : null,
           scroll: [scroll.scrollWidth, scroll.clientWidth],
           messages: [messages.scrollWidth, messages.clientWidth],
           status: [status.scrollWidth, status.clientWidth],
@@ -428,6 +548,13 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         assert.equal(metrics.panelDisplay, 'none', `${width}x${height}: low-height layout should drop the panel`);
       } else if (height >= 768) {
         assert.notEqual(metrics.panelDisplay, 'none', `${width}x${height}: roomy layout should keep the panel`);
+        assert.notEqual(metrics.heroDisplay, 'none', `${width}x${height}: the whale should stay visible in roomy layouts`);
+        assert.ok(metrics.whaleWidth > 0, `${width}x${height}: the whale render area should not collapse`);
+      }
+      assert.equal(metrics.codeScrollbar, 'none', `${width}x${height}: code blocks should not show a horizontal scrollbar`);
+      if (width <= 920) {
+        assert.equal(metrics.codeWhiteSpace, 'pre-wrap', `${width}x${height}: narrow code blocks should wrap`);
+        assert.ok(metrics.codeOverflow[0] <= metrics.codeOverflow[1] + 1, `${width}x${height}: wrapped code should not overflow`);
       }
       assert.ok(metrics.scroll[0] <= metrics.scroll[1] + 1, `${width}: scroll horizontal overflow`);
       assert.ok(metrics.messages[0] <= metrics.messages[1] + 1, `${width}: message overflow`);
