@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.12.2)
+## Current scope (v0.13.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -70,7 +70,8 @@ is the main variant; the ChatGPT version is archived at
   user/assistant `.ht-body` become conversion targets; the new answer is captured in complete visual
   lines. Text stays visible while it is being converted: blocks appear character by character over
   the text, and an inverse CSS clip hides exactly the characters whose blocks have appeared. Prompt
-  and prior context convert at **1,600 blocks/second**; the live answer converts at **320
+  targets keep a **420 ms minimum conversion window** so short prompts are visibly animated; long
+  context answers convert at **1,600 blocks/second**, and the live answer converts at **320
   blocks/second**. The original message rows stay in place and are not rebuilt on each streamed
   token. Hanzi become one full square each, exactly the font-size square; Latin and other narrow
   glyphs become letter-width bars of the same height. There is no gutter between adjacent blocks or
@@ -87,8 +88,12 @@ is the main variant; the ChatGPT version is archived at
   inside collapsed `<details>` is excluded so reasoning blocks collapse with the text. Inline KaTeX
   is covered by a continuous row of blocks across each formula fragment, aligned with neighboring
   text. Display KaTeX becomes a continuous grid of same-height blocks with rounded outer corners.
-  Converted characters are hidden from painting by that clip while their text remains in the DOM;
-  unconverted text stays visible. Blocks never remain as the resting live mode.
+  A multi-row display formula grid is converted diagonal by diagonal from top-left to bottom-right,
+  and disappears in the reverse direction; single-row display formulas and inline formulas follow
+  the normal left-to-right reading order. Multi-row grid cells paint a black cell backing under
+  each block so the formula text is replaced exactly where its block appears. Converted characters
+  are hidden from painting by the clip while their text remains in the DOM; unconverted text stays
+  visible. Blocks never remain as the resting live mode.
   The two block-display debug modes are: `/blocks-all` keeps the whole transcript as blocks
   (session-only, off by default), and `/blocks-play` replays the prompt/context/answer flow with
   auto-scroll (repeat the command to stop).
@@ -228,13 +233,14 @@ The test chats used for this pass are synthetic and safe to inspect:
 - **KaTeX display math** — a follow-up in the `12*17=204` chat asked for a display integral and an
   inline `E = mc^2`; the overlay showed both with one `.katex-display`, no fallback and no raw math
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
-- **Chromatic stream and debug modes (v0.12.2)** — the installed Tampermonkey script was reloaded on
-  the real DeepSeek page. Starting a synthetic response kept the prompt, prior context and new answer
-  text visible while their characters converted to blocks one at a time, then restored original text
-  for prompt and answer together. `/blocks-play` replays the full transcript flow and `/blocks-all`
-  holds the whole transcript as blocks before toggling back. In a long synthetic conversation where
-  DeepSeek temporarily unmounted offscreen rows, the overlay retained every message body (ten in the
-  final test) and included them as prompt/context/live block targets.
+- **Chromatic stream and debug modes (v0.13.0)** — the installed Tampermonkey script was reloaded on
+  the real DeepSeek page. A live response showed the prompt target converting over multiple visible
+  frames (420 ms floor), a multi-row matrix display formula exposing a 4×6 diagonal conversion and
+  reverse restoration order, and the unconverted trailing text staying on screen. The final state
+  cleared every clip and canvas. `/blocks-all` preserved scrollTop across toggles with
+  `overflow-anchor: none`. In a long synthetic conversation where DeepSeek temporarily unmounted
+  offscreen rows, the overlay retained every message body and included them as prompt/context/live
+  block targets; `/blocks-play` replayed the full transcript flow.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,

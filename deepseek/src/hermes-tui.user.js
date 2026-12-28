@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.12.2
+// @version      0.13.0
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -68,11 +68,12 @@
   const CHROMATIC_REVEAL_RATE = 320;
   const CHROMATIC_CONTEXT_RATE = 1600;
   const CHROMATIC_RESTORE_RATE = 1920;
+  const CHROMATIC_PROMPT_MIN_MS = 420;
   const CHROMATIC_FINAL_SETTLE_MS = 120;
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.12.2';
+  const VERSION = '0.13.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -1137,6 +1138,18 @@
       }
       visibleOpacityCounts[opacity.index] = (visibleOpacityCounts[opacity.index] || 0) + 1;
       visibleOpacityTotal++;
+      if (item.formulaRows > 1) {
+        // A multi-row display formula keeps its glyphs visible until each
+        // grid cell arrives; paint the page-black cell first so the coloured
+        // block replaces that part of the formula rather than tinting it.
+        const left = Math.round(rect.left * dpr), top = Math.round(rect.top * dpr);
+        const right = Math.round(rect.right * dpr), bottom = Math.round(rect.bottom * dpr);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+        ctx.restore();
+      }
       if (item.fitWidth) {
         rectangle(rect.left, rect.top, rect.width, gridSize, color, opacity.alpha, dpr);
       } else if (item.square || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
@@ -1210,6 +1223,11 @@
             square: true,
             formulaId,
             formulaBounds,
+            formulaRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+            formulaRows: rows,
+            formulaCols: cols,
+            formulaRow: row,
+            formulaCol: col,
             sortTop: y,
             sortLeft: x,
             bottom: y + gridSize,
@@ -1459,7 +1477,12 @@
           sortLeft: rect.left,
           bottom: rect.bottom
         };
-        if (item.formulaBounds) next.formulaBounds = shiftRect(item.formulaBounds, -originLeft, -originTop);
+        if (item.formulaBounds) {
+          next.formulaBounds = shiftRect(item.formulaBounds, -originLeft, -originTop);
+          const b = next.formulaBounds;
+          next.formulaKey = `${b.left.toFixed(2)}:${b.top.toFixed(2)}:${b.right.toFixed(2)}:${b.bottom.toFixed(2)}`;
+        }
+        if (item.formulaRect) next.formulaRect = shiftRect(item.formulaRect, -originLeft, -originTop);
         return next;
       });
       const lines = groupLines(items);
@@ -1503,6 +1526,10 @@
         restoreItems: 0,
         nextSeq: 0,
         finalized: kind !== 'live',
+        isPrompt: kind === 'context' && !!(el.closest && el.closest('.ht-msg.user')),
+        revealOrder: [],
+        restoreOrder: [],
+        formulaGroups: new Map(),
         width: 0,
         height: 0
       };
@@ -1515,6 +1542,91 @@
       session.targets = session.targets.filter((item) => item !== target);
       if (session.live === target) session.live = null;
     }
+    function rebuildTargetOrders(target) {
+      const groups = new Map();
+      for (const item of target.items) {
+        if (!item.formulaKey || !(item.formulaRows >= 1)) continue;
+        let group = groups.get(item.formulaKey);
+        if (!group) {
+          group = {
+            key: item.formulaKey,
+            rows: item.formulaRows,
+            cols: item.formulaCols,
+            rect: item.formulaRect,
+            items: []
+          };
+          groups.set(item.formulaKey, group);
+        }
+        group.items.push(item);
+      }
+      const revealOrder = [];
+      const restoreOrder = [];
+      const emitted = new Set();
+      for (const item of target.items) {
+        if (item.formulaRows > 1 && item.formulaKey) {
+          if (emitted.has(item.formulaKey)) continue;
+          emitted.add(item.formulaKey);
+          const group = groups.get(item.formulaKey);
+          if (!group || !group.items.length) continue;
+          const reveal = [...group.items].sort((a, b) =>
+            (a.formulaRow + a.formulaCol) - (b.formulaRow + b.formulaCol) ||
+            a.formulaRow - b.formulaRow || a.formulaCol - b.formulaCol);
+          const restore = [...group.items].sort((a, b) =>
+            (b.formulaRow + b.formulaCol) - (a.formulaRow + a.formulaCol) ||
+            b.formulaRow - a.formulaRow || b.formulaCol - a.formulaCol);
+          revealOrder.push(...reveal);
+          restoreOrder.push(...restore);
+        } else {
+          revealOrder.push(item);
+          restoreOrder.push(item);
+        }
+      }
+      target.revealOrder = revealOrder;
+      target.restoreOrder = restoreOrder;
+      target.formulaGroups = groups;
+      for (let i = 0; i < revealOrder.length; i++) revealOrder[i].revealIndex = i;
+      for (let i = 0; i < restoreOrder.length; i++) restoreOrder[i].restoreIndex = i;
+      for (const group of groups.values()) {
+        group.minReveal = Infinity;
+        group.maxReveal = -1;
+        group.minRestore = Infinity;
+        group.maxRestore = -1;
+        for (const item of group.items) {
+          group.minReveal = Math.min(group.minReveal, item.revealIndex);
+          group.maxReveal = Math.max(group.maxReveal, item.revealIndex);
+          group.minRestore = Math.min(group.minRestore, item.restoreIndex);
+          group.maxRestore = Math.max(group.maxRestore, item.restoreIndex);
+        }
+      }
+    }
+
+    function deferPartialFormulaLines(lines, startIndex, limit) {
+      const groups = new Map();
+      for (let index = startIndex; index < limit; index++) {
+        const line = lines[index];
+        if (!line) continue;
+        for (const item of line.items) {
+          if (!(item.formulaRows > 1) || !item.formulaKey) continue;
+          let group = groups.get(item.formulaKey);
+          if (!group) {
+            group = {
+              first: index,
+              count: 0,
+              rows: item.formulaRows,
+              cols: item.formulaCols
+            };
+            groups.set(item.formulaKey, group);
+          }
+          group.count++;
+        }
+      }
+      let next = limit;
+      for (const group of groups.values()) {
+        if (group.count < group.rows * group.cols) next = Math.min(next, group.first);
+      }
+      return next;
+    }
+
     function addContextTarget(el) {
       if (!session || session.phase !== 'reveal' || !el || session.byEl.has(el)) return false;
       if (session.live && session.live.el === el) return false;
@@ -1534,6 +1646,7 @@
       el.classList.remove('chromatic-active', 'chromatic-clipped');
       el.style.maxHeight = '';
       el.style.clipPath = '';
+      rebuildTargetOrders(target);
       session.targets.push(target);
       session.byEl.set(el, target);
       return true;
@@ -1580,7 +1693,29 @@
         if (forceAll) target.finalized = true;
         return false;
       }
-      const complete = forceAll ? captured.lines.length : Math.max(0, captured.lines.length - 1);
+      let complete = forceAll ? captured.lines.length : Math.max(0, captured.lines.length - 1);
+      if (!forceAll && captured.lines.length) {
+        const formulaGroups = new Map();
+        for (const line of captured.lines) {
+          for (const item of line.items) {
+            if (!(item.formulaRows > 1) || !item.formulaKey) continue;
+            let group = formulaGroups.get(item.formulaKey);
+            if (!group) {
+              group = { count: 0, rows: item.formulaRows, cols: item.formulaCols };
+              formulaGroups.set(item.formulaKey, group);
+            }
+            group.count++;
+          }
+        }
+        const lastLine = captured.lines[captured.lines.length - 1];
+        const lastLineClosesFormula = lastLine && lastLine.items.some((item) => {
+          if (!(item.formulaRows > 1) || !item.formulaKey) return false;
+          const group = formulaGroups.get(item.formulaKey);
+          return group && group.count === group.rows * group.cols;
+        });
+        if (lastLineClosesFormula) complete = captured.lines.length;
+      }
+      if (!forceAll) complete = deferPartialFormulaLines(captured.lines, target.lines.length, complete);
       let added = 0;
       for (let i = target.lines.length; i < complete; i++) {
         const line = captured.lines[i];
@@ -1591,12 +1726,17 @@
         added++;
       }
       target.itemCount = target.nextSeq;
+      if (added) rebuildTargetOrders(target);
       if (added && !target.revealClockStart) target.revealClockStart = performance.now();
       if (forceAll) target.finalized = true;
       return added > 0;
     }
     function targetRate(target) {
-      return target.kind === 'live' ? revealRate : contextRate;
+      if (target.kind === 'live') return revealRate;
+      if (target.isPrompt && target.itemCount > 0) {
+        return Math.min(contextRate, target.itemCount / (CHROMATIC_PROMPT_MIN_MS / 1000));
+      }
+      return contextRate;
     }
     function updateTargetReveal(target, now) {
       if (!target.itemCount) return;
@@ -1610,9 +1750,20 @@
       el.classList.remove('chromatic-clipped');
       el.style.maxHeight = '';
     }
+    function formulaGroupFor(target, item) {
+      if (!item || !(item.formulaRows > 1) || !item.formulaKey) return null;
+      return target.formulaGroups.get(item.formulaKey) || null;
+    }
     function restoreClipPath(target, count) {
       if (count >= target.itemCount) return '';
       if (count <= 0) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      const restored = target.restoreOrder[count - 1];
+      const restoredGroup = formulaGroupFor(target, restored);
+      if (restoredGroup && restoredGroup.rect) {
+        const box = target.el.getBoundingClientRect();
+        const bottom = Math.max(0, Math.min(box.height, restoredGroup.rect.bottom));
+        return `polygon(0px 0px, ${box.width}px 0px, ${box.width}px ${bottom}px, 0px ${bottom}px)`;
+      }
       const width = target.el.getBoundingClientRect().width;
       let consumed = 0;
       let current = null;
@@ -1636,7 +1787,16 @@
     }
     function convertedClipPath(target, count) {
       if (count <= 0) return '';
-      if (count >= target.itemCount) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      const atEnd = count >= target.itemCount;
+      if (atEnd && (target.kind !== 'live' || target.finalized)) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      if (atEnd && !target.itemCount) return '';
+      const revealed = target.revealOrder[count - 1];
+      const revealedGroup = formulaGroupFor(target, revealed);
+      if (revealedGroup && revealedGroup.rect && revealedGroup.maxReveal >= count - 1 && count - 1 < revealedGroup.maxReveal) {
+        const box = target.el.getBoundingClientRect();
+        const top = Math.max(0, Math.min(box.height, revealedGroup.rect.top));
+        return `polygon(0px ${top}px, ${box.width}px ${top}px, ${box.width}px ${box.height}px, 0px ${box.height}px)`;
+      }
       let consumed = 0;
       let current = null;
       for (const line of target.lines) {
@@ -1837,9 +1997,11 @@
       const entries = [];
       for (const target of session.targets) {
         if (session.phase === 'reveal') {
-          if (target.revealedItems > 0) entries.push({ el: target.el, items: target.items.slice(0, target.revealedItems) });
+          if (target.revealedItems > 0) {
+            entries.push({ el: target.el, items: target.revealOrder.slice(0, target.revealedItems) });
+          }
         } else if (target.restoreItems < target.itemCount) {
-          entries.push({ el: target.el, items: target.items.slice(target.restoreItems) });
+          entries.push({ el: target.el, items: target.restoreOrder.slice(target.restoreItems) });
         }
       }
       drawEntries(entries);
@@ -2040,6 +2202,7 @@
         if (!session) return [];
         return session.targets.map((target) => ({
           kind: target.kind,
+          prompt: target.isPrompt,
           lines: target.lines.length,
           total: target.itemCount,
           revealed: target.revealedItems,
@@ -2051,6 +2214,18 @@
         }));
       },
       get rates() { return { live: revealRate, context: contextRate, restore: restoreRate }; },
+      get promptMinMs() { return CHROMATIC_PROMPT_MIN_MS; },
+      get formulaOrders() {
+        if (!session) return [];
+        return session.targets.flatMap((target) => [...target.formulaGroups.values()].map((group) => ({
+          rows: group.rows,
+          cols: group.cols,
+          reveal: [...group.items].sort((a, b) => a.revealIndex - b.revealIndex)
+            .map((item) => [item.formulaRow, item.formulaCol]),
+          restore: [...group.items].sort((a, b) => a.restoreIndex - b.restoreIndex)
+            .map((item) => [item.formulaRow, item.formulaCol])
+        })));
+      },
       get debugItems() {
         const items = session && session.live ? session.live.items : generatedItems();
         return items.map((item) => ({
@@ -2115,7 +2290,7 @@
     .ht-tab-add:hover { background: var(--active); }
     .ht-tab-empty { display: inline-flex; align-items: center; padding: 0.15em 1ch; color: var(--muted); flex: 0 0 auto; }
     .ht-chrome { flex: 0 0 auto; position: relative; z-index: 3; padding: 0.75em var(--term-gutter) 0; background: var(--bg); }
-    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.25em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.25em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; overflow-anchor: none; }
     .ht-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .ht-stream { min-width: 0; width: 100%; }
     .ht-banner { margin: 0 0 0.5em; }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0 — 2026-12-27
+
+- Give prompt targets a 420 ms minimum conversion window so short input prompts visibly animate
+  instead of finishing in a single frame.
+- Convert multi-row display KaTeX grids diagonal by diagonal (top-left to bottom-right) and remove
+  them in the reverse order; keep inline and single-row display formulas in ordinary left-to-right
+  order. Multi-row cells paint a black backing so the formula text is replaced where each block
+  lands.
+- Allow a complete display formula at the live frontier to enter the block queue atomically while
+  preserving the unconverted trailing text line.
+- Disable browser scroll anchoring on the transcript and verify `/blocks-all` toggles no longer
+  nudge the scroll position; normal generation has no global text hiding or height clipping.
+
 ## 0.12.2 — 2026-12-27
 
 - Convert visible text to blocks in place: characters stay on screen until their blocks appear, then

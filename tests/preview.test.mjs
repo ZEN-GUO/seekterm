@@ -227,6 +227,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         blocks: window.__hermesTui.state.blocks,
         enabled: window.__hermesTui.state.chromaticLayer?.enabled,
         messagesActive: root.querySelector('#ht-messages').classList.contains('chromatic-active'),
+        scrollAnchor: getComputedStyle(root.querySelector('#ht-scroll')).overflowAnchor,
         canvasDisplay: canvas ? getComputedStyle(canvas).display : null,
         bodyFill: body ? getComputedStyle(body).webkitTextFillColor : null,
         palette: window.__hermesTui.state.chromaticPalette
@@ -235,6 +236,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(rest.blocks, true);
     assert.equal(rest.enabled, true);
     assert.equal(rest.messagesActive, false, 'the transcript must stay text at rest');
+    assert.equal(rest.scrollAnchor, 'none', 'the transcript should opt out of browser scroll anchoring');
     assert.equal(rest.canvasDisplay, 'none', 'the block canvas should stay hidden at rest');
     assert.notEqual(rest.bodyFill, 'rgba(0, 0, 0, 0)', 'completed answers must stay readable');
     assert.equal(rest.palette, 'cmyk');
@@ -273,6 +275,15 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__hermesTui.state.blocks === true && window.__hermesTui.state.chromaticLayer.enabled === true);
 
+    await page.evaluate(() => {
+      const api = window.__hermesTui;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const scroll = root.querySelector('#ht-scroll');
+      api.state.follow = false;
+      scroll.scrollTop = Math.min(180, scroll.scrollHeight - scroll.clientHeight);
+    });
+    await page.waitForTimeout(120);
+    const beforeHold = await page.evaluate(() => document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop);
     await page.locator('#ht-input').fill('/blocks-all');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => {
@@ -281,6 +292,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
         (window.__hermesTui.state.chromaticLayer?.glyphs || 0) > 0;
     });
+    const afterHold = await page.evaluate(() => document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop);
+    assert.equal(afterHold, beforeHold, '/blocks-all should not move the transcript scroll position');
     await page.waitForFunction(() => (window.__hermesTui.state.chromaticLayer?.katexBoxes || 0) > 0);
     await page.evaluate(() => { document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-scroll').scrollTop = 0; });
     await page.waitForTimeout(120);
@@ -563,6 +576,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         total: window.__hermesTui.state.chromaticLayer.total,
         revealed: window.__hermesTui.state.chromaticLayer.revealed,
         targets: window.__hermesTui.state.chromaticLayer.targets,
+        formulaOrders: window.__hermesTui.state.chromaticLayer.formulaOrders,
         rootActive: messages.classList.contains('chromatic-active'),
         promptActive: prompt.classList.contains('chromatic-active'),
         liveActive: live.classList.contains('chromatic-active'),
@@ -590,6 +604,33 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.notEqual(replay.liveFill, 'rgba(0, 0, 0, 0)');
     assert.ok(replay.targets.some((target) => target.kind === 'context'), 'the prompt should be a context target');
     assert.ok(replay.targets.some((target) => target.kind === 'live'), 'the latest answer should be the live target');
+    const multiRowFormulas = replay.formulaOrders.filter((group) => group.rows > 1 && group.cols > 1);
+    assert.ok(multiRowFormulas.length >= 1, 'the bilingual fixture should expose a multi-row display formula grid');
+    for (const group of multiRowFormulas) {
+      assert.deepEqual(group.reveal[0], [0, 0], 'diagonal formula conversion should start at the top-left cell');
+      assert.deepEqual(group.reveal[group.reveal.length - 1], [group.rows - 1, group.cols - 1],
+        'diagonal formula conversion should end at the bottom-right cell');
+      for (let i = 1; i < group.reveal.length; i++) {
+        const before = group.reveal[i - 1], current = group.reveal[i];
+        assert.ok(current[0] + current[1] >= before[0] + before[1],
+          'multiline display formula blocks should appear diagonal by diagonal from top-left to bottom-right');
+      }
+      assert.deepEqual(group.restore[0], [group.rows - 1, group.cols - 1],
+        'multiline display formula restoration should start at the bottom-right cell');
+      for (let i = 1; i < group.restore.length; i++) {
+        const before = group.restore[i - 1], current = group.restore[i];
+        assert.ok(current[0] + current[1] <= before[0] + before[1],
+          'multiline display formula blocks should disappear diagonal by diagonal from bottom-right to top-left');
+      }
+    }
+    const singleRowDisplay = replay.formulaOrders.filter((group) => group.rows === 1);
+    for (const group of singleRowDisplay) {
+      for (let i = 1; i < group.reveal.length; i++) {
+        assert.ok(group.reveal[i][1] > group.reveal[i - 1][1],
+          'single-row display formulas should reveal left to right like ordinary text');
+      }
+      assert.deepEqual(group.restore, group.reveal, 'single-row display formulas should restore in the same direction');
+    }
     await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ live: 2000, context: 2000, restore: 120 }));
     await page.waitForFunction(() => window.__hermesTui.state.chromaticLayer.phase === 'restore', { timeout: 20000 });
     const replayRestore = await page.evaluate(() => {
@@ -635,6 +676,13 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
 
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(true));
     await page.waitForFunction(() => window.__hermesTui.state.busy && window.__hermesTui.state.chromaticLayer.streaming);
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      const prompt = layer.targets.find((target) => target.prompt);
+      return prompt && prompt.revealed > 0 && prompt.revealed < prompt.total;
+    }, { timeout: 3000 });
+    assert.ok(await page.evaluate(() => window.__hermesTui.state.chromaticLayer.promptMinMs >= 300),
+      'short prompt targets should reserve a visible conversion window');
     await page.waitForFunction(() => {
       const layer = window.__hermesTui.state.chromaticLayer;
       return layer.total > 0 && layer.revealed > 0 && layer.revealed < layer.total;
@@ -1027,6 +1075,21 @@ test('Chromatic blockifies prompt/context and freezes every shown live block', {
       assert.equal(current.seed, previous.seed, `glyph ${i} should keep its colour seed`);
       assert.deepEqual(current.rect, previous.rect, `glyph ${i} should keep its frozen geometry`);
     }
+    await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ live: 4000 }));
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return layer.streaming && layer.phase === 'reveal' && layer.total > 0 && layer.revealed >= layer.total;
+    }, { timeout: 3000 });
+    const trailing = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const live = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')].pop();
+      const target = window.__hermesTui.state.chromaticLayer.targets.find((item) => item.kind === 'live');
+      return { finalized: target.finalized, clip: live.style.clipPath, text: live.textContent };
+    });
+    assert.equal(trailing.finalized, false, 'the live target should still be growing while busy');
+    assert.notEqual(trailing.clip, 'polygon(0px 0px, 0px 0px, 0px 0px)',
+      'uncaptured trailing live text must stay visible after the captured queue catches up');
+    assert.ok(trailing.text.length > 0);
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
   } finally {
     await browser.close();
