@@ -7,7 +7,7 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
 - Planning spinner and Gradient Sweep demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=gradient>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Built userscript: "Hermes TUI for DeepSeek" (v0.13.3)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.13.4)
 - Target: `https://chat.deepseek.com/*`
 - Live test: direct block cover for newly streaming answers, prompt/prior-context conversion,
   diagonal multi-row display math, one-shot all-blocks-to-text tab switches, and in-page `/new`;

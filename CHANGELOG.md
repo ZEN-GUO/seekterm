@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.4 — 2026-12-28
+
+- Extend the Gradient Sweep progress bar to fill the entire composer input width instead of
+  stopping at 60 characters.
+
 ## 0.13.3 — 2026-12-28
 
 - Render newly generated answer text directly as blocks: the live DOM text is hidden from the first

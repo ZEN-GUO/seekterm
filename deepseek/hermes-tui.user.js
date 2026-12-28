@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.13.3
+// @version      0.13.4
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -84,7 +84,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.13.3';
+  const VERSION = '0.13.4';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -2529,7 +2529,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     #ht-input::placeholder { color: var(--muted); opacity: 0.9; }
     #ht-input::selection { background: var(--selection); color: var(--text); }
     #ht-input[hidden], .ht-progress[hidden] { display: none; }
-    .ht-progress { flex: 1 1 auto; min-width: 0; max-width: 60ch; overflow: hidden; min-height: calc(1em * var(--term-line)); white-space: nowrap; line-height: var(--term-line); user-select: none; pointer-events: none; }
+    .ht-progress { flex: 1 1 auto; min-width: 0; overflow: hidden; min-height: calc(1em * var(--term-line)); white-space: nowrap; line-height: var(--term-line); user-select: none; pointer-events: none; }
     .ht-progress-cell { position: absolute; visibility: hidden; pointer-events: none; }
     .ht-suggest { position: absolute; left: var(--term-gutter); right: var(--term-gutter); bottom: 100%; margin-bottom: 0.1em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 0.25em 0; max-height: 42vh; max-height: 42dvh; overflow: auto; z-index: 3; }
     .ht-suggest[hidden] { display: none; }
@@ -2850,7 +2850,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     if (!state.progressEl || state.progressEl.hidden) return;
     const cellWidth = state.progressCell.getBoundingClientRect().width;
     if (!cellWidth) return;
-    const width = Math.max(1, Math.min(60, Math.floor(state.progressEl.clientWidth / cellWidth)));
+    const width = Math.max(1, Math.floor(state.progressEl.clientWidth / cellWidth));
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tick = reduced ? 12 : Math.floor(performance.now() / 60);
     const head = tick % (width + 16) - 8;

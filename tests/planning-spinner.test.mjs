@@ -42,7 +42,7 @@ test('planning spinner follows the active response and reduced motion', { timeou
       const root = document.querySelector('#hermes-tui-host').shadowRoot;
       const input = root.querySelector('#ht-input').getBoundingClientRect();
       const prompt = root.querySelector('.ht-prompt').getBoundingClientRect();
-      return { inputX: input.x, promptX: prompt.x };
+      return { inputX: input.x, inputWidth: input.width, promptX: prompt.x };
     });
 
     await page.evaluate(() => { window.__HERMES_TUI_PREVIEW__.forceBusy(true); window.__hermesTui.refresh(); });
@@ -52,13 +52,20 @@ test('planning spinner follows the active response and reduced motion', { timeou
       const bar = root.querySelector('.ht-progress');
       const rect = bar.getBoundingClientRect();
       const prompt = root.querySelector('.ht-prompt').getBoundingClientRect();
+      const cell = root.querySelector('.ht-progress-cell').getBoundingClientRect();
       return { inputHidden: input.hidden, barHidden: bar.hidden, x: rect.x, y: rect.y,
-        promptX: prompt.x, promptY: prompt.y, promptHeight: prompt.height, html: bar.innerHTML, text: bar.textContent };
+        barWidth: rect.width, cellWidth: cell.width, promptX: prompt.x, promptY: prompt.y,
+        promptHeight: prompt.height, html: bar.innerHTML, text: bar.textContent };
     });
     assert.ok(progress.inputHidden && !progress.barHidden && progress.promptHeight > 0);
     assert.ok(Math.abs(progress.x - initialPosition.inputX) < 1 && Math.abs(progress.y - progress.promptY) < 1);
     assert.ok(Math.abs(progress.promptX - initialPosition.promptX) < 1);
-    assert.match(progress.text, /^━{1,60}$/);
+    assert.ok(Math.abs(progress.barWidth - initialPosition.inputWidth) < 1,
+      'the progress bar should span the full width of the hidden input');
+    assert.match(progress.text, /^━+$/);
+    assert.equal(progress.text.length, Math.max(1, Math.floor(progress.barWidth / progress.cellWidth)),
+      'the gradient should fill every character cell in the available width');
+    assert.ok(progress.text.length > 60, 'the bar should no longer stop at 60 cells');
     await page.waitForFunction((html) => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('.ht-progress').innerHTML !== html, progress.html, { timeout: 3000 });
     const active = await markers();
     assert.equal(active.filter((marker) => marker.active).length, 1);

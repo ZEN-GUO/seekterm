@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.13.3)
+## Current scope (v0.13.4)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -24,7 +24,8 @@ is the main variant; the ChatGPT version is archived at
   included in the user transcript row.
 - **Streaming** — activity faces/verbs and the status rule follow DeepSeek's send/stop button state.
   The current assistant marker uses CLI Kit's planning spinner, and the prompt stays visible while
-  a Gradient Sweep replaces the input until generation stops. The input and any draft return afterward.
+  a Gradient Sweep replaces the input until generation stops; the sweep spans the full width of the
+  input area. The input and any draft return afterward.
   Reduced-motion displays still frames. To stop generation while the input is hidden, open the command
   palette with `Ctrl+K` and select `/stop`; it presses the native stop control.
 - **DeepThink / Web Search** — both native toggles are mirrored in the status rule. `/think` and
