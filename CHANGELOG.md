@@ -1,9 +1,51 @@
 # Changelog
 
-## 0.11.5 — 2026-12-27
+## 0.13.1 — 2026-12-27
 
 - Animate all four artworks during response generation with pre-rendered 3D
   height frames while keeping their character grids and surrounding layout fixed.
+
+## 0.13.0 — 2026-12-27
+
+- Give prompt targets a 420 ms minimum conversion window so short input prompts visibly animate
+  instead of finishing in a single frame.
+- Convert multi-row display KaTeX grids diagonal by diagonal (top-left to bottom-right) and remove
+  them in the reverse order; keep inline and single-row display formulas in ordinary left-to-right
+  order. Multi-row cells paint a black backing so the formula text is replaced where each block
+  lands.
+- Allow a complete display formula at the live frontier to enter the block queue atomically while
+  preserving the unconverted trailing text line.
+- Disable browser scroll anchoring on the transcript and verify `/blocks-all` toggles no longer
+  nudge the scroll position; normal generation has no global text hiding or height clipping.
+
+## 0.12.2 — 2026-12-27
+
+- Convert visible text to blocks in place: characters stay on screen until their blocks appear, then
+  are hidden with an inverse CSS clip. Prompt/context and the live answer now use this same
+  text-to-block conversion instead of hiding the whole target before the block queue starts.
+- Keep the live answer at full height while converting, so its unconverted text (including the
+  current streaming line) remains visible; restoration uses the complementary clip to reveal text
+  as blocks disappear.
+
+## 0.12.1 — 2026-12-27
+
+- Reveal frozen block rows as complete visual lines (with the first line of a target available
+  immediately), while keeping the new-answer/context/text-restore rate hierarchy.
+- Preserve the overlay's known message prefix when DeepSeek temporarily unmounts offscreen rows, so
+  prompt and prior-answer context remain part of every block phase and are restored together.
+
+## 0.12.0 — 2026-12-27
+
+- At the start of every response, blockify the input prompt and the existing context answers, then
+  restore every block target to original text character by character once the answer and its block
+  queue are complete. The prompt and answer start their text restoration together.
+- Keep every block's colour and geometry fixed once it appears; the chat rows and their block bodies
+  are now preserved during streaming, and new live content is captured in complete visual lines.
+- Raise the block rate to 320 blocks/second for the new answer, 1,600 for prior context, and 1,920
+  for block removal, with `/blocks-play` replaying the full prompt/context/answer flow.
+
+## 0.11.5 — 2026-12-27
+
 - Trim shared empty art edges without moving each angle's rotation center, add
   one line of equal padding on all sides, and keep both artworks centered in the
   same stable display area.

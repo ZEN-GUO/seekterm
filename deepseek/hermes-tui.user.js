@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.11.5
+// @version      0.13.1
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -74,11 +74,15 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     { id: "ghost-signal", name: "Ghost Signal", palette: ["#485B8A", "#7296D8", "#B8D3FF", "#F5F9FF"], opacityLevels: [0.035, 0.08, 0.15, 0.3, 1.0] },
     { id: "digital-gold", name: "Digital Gold", palette: ["#A66A13", "#D99119", "#FFB900", "#FFD633", "#FFF0A8"], opacityLevels: [0.1, 0.3, 0.5, 0.75, 1.0] },
   ];
-  const CHROMATIC_REVEAL_RATE = 48;
+  const CHROMATIC_REVEAL_RATE = 320;
+  const CHROMATIC_CONTEXT_RATE = 1600;
+  const CHROMATIC_RESTORE_RATE = 1920;
+  const CHROMATIC_PROMPT_MIN_MS = 420;
+  const CHROMATIC_FINAL_SETTLE_MS = 120;
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.11.5';
+  const VERSION = '0.13.1';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -282,6 +286,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     messages: [],
     signature: '',
     localRows: [],
+    localSeq: 0,
+    renderNodes: new Map(),
     title: '',
     sessionId: '',
     cwd: '~/chat.deepseek.com/new',
@@ -684,6 +690,30 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     return out;
   }
 
+  function messageIdentity(message) {
+    return JSON.stringify([message.role, message.content, message.thinking || '']);
+  }
+
+  // DeepSeek can briefly unmount older rows while scrolling/streaming a long
+  // conversation. Keep the already-known prefix instead of deleting those rows
+  // from the overlay and breaking the current block targets.
+  function mergeNativeMessages(previous, incoming) {
+    if (!previous.length || !incoming.length) return incoming;
+    if (messageIdentity(previous[0]) === messageIdentity(incoming[0])) return incoming;
+    for (let k = 1; k < previous.length; k++) {
+      if (messageIdentity(previous[k]) !== messageIdentity(incoming[0])) continue;
+      const compareLength = Math.min(incoming.length, previous.length - k - 1);
+      let verified = 0;
+      for (let j = 0; j < compareLength; j++) {
+        if (messageIdentity(previous[k + j]) !== messageIdentity(incoming[j])) break;
+        verified++;
+      }
+      if (compareLength > 0 && verified < compareLength) continue;
+      return previous.slice(0, k).concat(incoming);
+    }
+    return incoming;
+  }
+
   function currentSessionState() {
     const title = nativeTitle();
     let id = sessionIdFromPage();
@@ -942,8 +972,9 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
 
   // ── Chromatic transcript layer ───────────────────────────────────────
   // Adapted from the local chromatic prototype: the existing DOM keeps the
-  // transcript layout, while a Canvas replaces the live answer with sparse
-  // blocks. The top chrome, substrate panel and footer stay untouched.
+  // transcript layout, while a Canvas replaces the prompt, prior answer
+  // context and the live answer with sparse blocks. The top chrome,
+  // substrate panel and footer stay untouched.
   function installChromaticLayer() {
     let palette = [];
     let opacityLevels = [];
@@ -956,6 +987,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     let renderVisualEntropy = CHROMATIC_RENDER_DEFAULTS.visualEntropy;
     let activePaletteId = CHROMATIC_DEFAULT_PALETTE;
     let revealRate = CHROMATIC_REVEAL_RATE;
+    let contextRate = CHROMATIC_CONTEXT_RATE;
+    let restoreRate = CHROMATIC_RESTORE_RATE;
     let visibleOpacityCounts = [];
     let visibleOpacityTotal = 0;
     function sanitizeLevels(levels) {
@@ -1015,18 +1048,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     let enabled = false;
     let holdAll = false;
     let busy = false;
-    let streamMode = false;
-    let replaying = false;
-    let generationDone = false;
-    let revealed = 0;
-    let revealRunning = false;
-    let revealLast = 0;
-    let finishReadyAt = 0;
+    let session = null;
+    let holdCache = null;
     let raf = 0;
     let cacheDirty = true;
-    let cache = null;
-    let activeTarget = null;
-    let clippedTarget = null;
+    let lastDomChangeAt = 0;
     let drawn = 0;
     let katexBoxes = 0;
     const observed = new WeakSet();
@@ -1123,6 +1149,18 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       }
       visibleOpacityCounts[opacity.index] = (visibleOpacityCounts[opacity.index] || 0) + 1;
       visibleOpacityTotal++;
+      if (item.formulaRows > 1) {
+        // A multi-row display formula keeps its glyphs visible until each
+        // grid cell arrives; paint the page-black cell first so the coloured
+        // block replaces that part of the formula rather than tinting it.
+        const left = Math.round(rect.left * dpr), top = Math.round(rect.top * dpr);
+        const right = Math.round(rect.right * dpr), bottom = Math.round(rect.bottom * dpr);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#000';
+        ctx.fillRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+        ctx.restore();
+      }
       if (item.fitWidth) {
         rectangle(rect.left, rect.top, rect.width, gridSize, color, opacity.alpha, dpr);
       } else if (item.square || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
@@ -1196,6 +1234,11 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
             square: true,
             formulaId,
             formulaBounds,
+            formulaRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+            formulaRows: rows,
+            formulaCols: cols,
+            formulaRow: row,
+            formulaCol: col,
             sortTop: y,
             sortLeft: x,
             bottom: y + gridSize,
@@ -1403,29 +1446,64 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         total: items.length
       };
     }
-    function frontierHeight(box, count) {
-      let bottom = 0;
-      for (let i = 0; i < count; i++) bottom = Math.max(bottom, box.items[i].bottom);
-      return Math.max(0, Math.ceil(bottom - box.targetTop + 2));
+    function groupLines(items) {
+      const sorted = [...items].sort((a, b) => (a.sortTop - b.sortTop) || (a.sortLeft - b.sortLeft));
+      const lines = [];
+      for (const item of sorted) {
+        const center = item.sortTop + (item.bottom - item.sortTop) / 2;
+        let line = lines[lines.length - 1];
+        if (!line || Math.abs(center - line.center) > Math.min(item.gridSize, line.gridSize) * .45) {
+          line = { center, gridSize: item.gridSize, items: [] };
+          lines.push(line);
+        }
+        line.items.push(item);
+      }
+      for (const line of lines) {
+        line.items.sort((a, b) => (a.sortLeft - b.sortLeft) || (a.seq - b.seq));
+        line.top = Math.min(...line.items.map((item) => item.sortTop));
+        line.bottom = Math.max(...line.items.map((item) => item.bottom));
+        line.chars = line.items.length;
+      }
+      return lines;
     }
-    function setActiveTarget(el) {
-      if (activeTarget === el) return;
-      if (activeTarget) activeTarget.classList.remove('chromatic-active');
-      activeTarget = el;
-      if (el) el.classList.add('chromatic-active');
+    function assignLineSeeds(line, seq) {
+      for (const item of line.items) {
+        item.seq = seq++;
+        item.seed = makeSeed(item.text, item.seq);
+      }
+      return seq;
     }
-    function clearClipTarget() {
-      if (!clippedTarget) return;
-      clippedTarget.classList.remove('chromatic-clipped');
-      clippedTarget.style.maxHeight = '';
-      clippedTarget = null;
+    function collectTargetLines(target) {
+      const box = collectItems(target);
+      const originLeft = box.targetLeft;
+      const originTop = box.targetTop;
+      const items = box.items.map((item) => {
+        const rect = shiftRect(item.rect, -originLeft, -originTop);
+        const clip = shiftRect(item.clip, -originLeft, -originTop);
+        const next = {
+          ...item,
+          rect,
+          clip,
+          sortTop: rect.top,
+          sortLeft: rect.left,
+          bottom: rect.bottom
+        };
+        if (item.formulaBounds) {
+          next.formulaBounds = shiftRect(item.formulaBounds, -originLeft, -originTop);
+          const b = next.formulaBounds;
+          next.formulaKey = `${b.left.toFixed(2)}:${b.top.toFixed(2)}:${b.right.toFixed(2)}:${b.bottom.toFixed(2)}`;
+        }
+        if (item.formulaRect) next.formulaRect = shiftRect(item.formulaRect, -originLeft, -originTop);
+        return next;
+      });
+      const lines = groupLines(items);
+      return { lines, width: box.width, height: box.height };
     }
-    function setClipHeight(el, height) {
-      if (!el) { clearClipTarget(); return; }
-      if (clippedTarget && clippedTarget !== el) clearClipTarget();
-      clippedTarget = el;
-      el.classList.add('chromatic-clipped');
-      el.style.maxHeight = `${height}px`;
+    function restoreTargetStyle(el) {
+      if (!el) return;
+      el.classList.remove('chromatic-active', 'chromatic-clipped');
+      el.style.maxHeight = '';
+      el.style.clipPath = '';
     }
     function setCanvasVisible(visible) {
       const display = visible ? 'block' : 'none';
@@ -1438,141 +1516,422 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         visibleOpacityTotal = 0;
       }
     }
-    function clearVisuals() {
-      setActiveTarget(null);
-      clearClipTarget();
-      setCanvasVisible(false);
+    function messageTargetEls() {
+      return Array.from(root.querySelectorAll('.ht-msg.user > .ht-body, .ht-msg.assistant > .ht-body'));
     }
-    function startStreamSession() {
-      replaying = false;
-      streamMode = true;
-      generationDone = false;
-      revealed = 0;
-      revealRunning = false;
-      revealLast = 0;
-      finishReadyAt = 0;
-      cacheDirty = true;
-    }
-    function finishStream() {
-      replaying = false;
-      streamMode = false;
-      generationDone = false;
-      revealed = 0;
-      revealRunning = false;
-      revealLast = 0;
-      finishReadyAt = 0;
-      clearVisuals();
-      cacheDirty = true;
-      if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
-    }
-    function startReplay() {
-      if (!enabled || busy || holdAll || !currentStreamTarget()) return false;
-      startStreamSession();
-      replaying = true;
-      generationDone = true;
-      state.follow = true;
-      if (state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
-      schedule();
-      return true;
-    }
-    function stopReplay() {
-      if (!replaying) return false;
-      finishStream();
-      return true;
-    }
-    function currentStreamTarget() {
+    function findLiveTargetElement() {
       const last = state.messages[state.messages.length - 1];
       if (!last || last.role !== 'assistant') return null;
       const bodies = root.querySelectorAll('.ht-msg.assistant > .ht-body');
       return bodies.length ? bodies[bodies.length - 1] : null;
     }
+    function createTargetState(el, kind) {
+      return {
+        el,
+        kind,
+        lines: [],
+        items: [],
+        itemCount: 0,
+        revealedItems: 0,
+        revealClockStart: 0,
+        restoreItems: 0,
+        nextSeq: 0,
+        finalized: kind !== 'live',
+        isPrompt: kind === 'context' && !!(el.closest && el.closest('.ht-msg.user')),
+        revealOrder: [],
+        restoreOrder: [],
+        formulaGroups: new Map(),
+        width: 0,
+        height: 0
+      };
+    }
+    function dropTarget(target) {
+      if (!target) return;
+      restoreTargetStyle(target.el);
+      if (!session) return;
+      session.byEl.delete(target.el);
+      session.targets = session.targets.filter((item) => item !== target);
+      if (session.live === target) session.live = null;
+    }
+    function rebuildTargetOrders(target) {
+      const groups = new Map();
+      for (const item of target.items) {
+        if (!item.formulaKey || !(item.formulaRows >= 1)) continue;
+        let group = groups.get(item.formulaKey);
+        if (!group) {
+          group = {
+            key: item.formulaKey,
+            rows: item.formulaRows,
+            cols: item.formulaCols,
+            rect: item.formulaRect,
+            items: []
+          };
+          groups.set(item.formulaKey, group);
+        }
+        group.items.push(item);
+      }
+      const revealOrder = [];
+      const restoreOrder = [];
+      const emitted = new Set();
+      for (const item of target.items) {
+        if (item.formulaRows > 1 && item.formulaKey) {
+          if (emitted.has(item.formulaKey)) continue;
+          emitted.add(item.formulaKey);
+          const group = groups.get(item.formulaKey);
+          if (!group || !group.items.length) continue;
+          const reveal = [...group.items].sort((a, b) =>
+            (a.formulaRow + a.formulaCol) - (b.formulaRow + b.formulaCol) ||
+            a.formulaRow - b.formulaRow || a.formulaCol - b.formulaCol);
+          const restore = [...group.items].sort((a, b) =>
+            (b.formulaRow + b.formulaCol) - (a.formulaRow + a.formulaCol) ||
+            b.formulaRow - a.formulaRow || b.formulaCol - a.formulaCol);
+          revealOrder.push(...reveal);
+          restoreOrder.push(...restore);
+        } else {
+          revealOrder.push(item);
+          restoreOrder.push(item);
+        }
+      }
+      target.revealOrder = revealOrder;
+      target.restoreOrder = restoreOrder;
+      target.formulaGroups = groups;
+      for (let i = 0; i < revealOrder.length; i++) revealOrder[i].revealIndex = i;
+      for (let i = 0; i < restoreOrder.length; i++) restoreOrder[i].restoreIndex = i;
+      for (const group of groups.values()) {
+        group.minReveal = Infinity;
+        group.maxReveal = -1;
+        group.minRestore = Infinity;
+        group.maxRestore = -1;
+        for (const item of group.items) {
+          group.minReveal = Math.min(group.minReveal, item.revealIndex);
+          group.maxReveal = Math.max(group.maxReveal, item.revealIndex);
+          group.minRestore = Math.min(group.minRestore, item.restoreIndex);
+          group.maxRestore = Math.max(group.maxRestore, item.restoreIndex);
+        }
+      }
+    }
+
+    function deferPartialFormulaLines(lines, startIndex, limit) {
+      const groups = new Map();
+      for (let index = startIndex; index < limit; index++) {
+        const line = lines[index];
+        if (!line) continue;
+        for (const item of line.items) {
+          if (!(item.formulaRows > 1) || !item.formulaKey) continue;
+          let group = groups.get(item.formulaKey);
+          if (!group) {
+            group = {
+              first: index,
+              count: 0,
+              rows: item.formulaRows,
+              cols: item.formulaCols
+            };
+            groups.set(item.formulaKey, group);
+          }
+          group.count++;
+        }
+      }
+      let next = limit;
+      for (const group of groups.values()) {
+        if (group.count < group.rows * group.cols) next = Math.min(next, group.first);
+      }
+      return next;
+    }
+
+    function addContextTarget(el) {
+      if (!session || session.phase !== 'reveal' || !el || session.byEl.has(el)) return false;
+      if (session.live && session.live.el === el) return false;
+      const captured = collectTargetLines(el);
+      if (!captured.lines.length) return false;
+      let seq = 0;
+      for (const line of captured.lines) seq = assignLineSeeds(line, seq);
+      const target = createTargetState(el, 'context');
+      target.lines = captured.lines;
+      target.items = captured.lines.flatMap((line) => line.items);
+      target.itemCount = seq;
+      target.nextSeq = seq;
+      target.width = captured.width;
+      target.height = captured.height;
+      target.finalized = true;
+      target.revealClockStart = performance.now();
+      el.classList.remove('chromatic-active', 'chromatic-clipped');
+      el.style.maxHeight = '';
+      el.style.clipPath = '';
+      rebuildTargetOrders(target);
+      session.targets.push(target);
+      session.byEl.set(el, target);
+      return true;
+    }
+    function addLiveTarget(el) {
+      if (!enabled || !session || session.phase !== 'reveal' || !el) return false;
+      const prior = session.byEl.get(el);
+      if (prior) dropTarget(prior);
+      const target = createTargetState(el, 'live');
+      target.finalized = false;
+      el.classList.remove('chromatic-active', 'chromatic-clipped');
+      el.style.maxHeight = '';
+      el.style.clipPath = '';
+      session.live = target;
+      session.targets.push(target);
+      session.byEl.set(el, target);
+      return true;
+    }
+    function syncSessionTargets() {
+      if (!session || session.phase !== 'reveal') return false;
+      let changed = false;
+      const liveEl = findLiveTargetElement();
+      if (liveEl) {
+        if (session.live && session.live.el !== liveEl) dropTarget(session.live);
+        if (!session.live || session.live.el !== liveEl) changed = addLiveTarget(liveEl) || changed;
+      }
+      for (const el of messageTargetEls()) {
+        if (session.live && el === session.live.el) continue;
+        if (session.byEl.has(el)) continue;
+        changed = addContextTarget(el) || changed;
+      }
+      for (const target of [...session.targets]) {
+        if (!target.el.isConnected) dropTarget(target);
+      }
+      return changed;
+    }
+    function refreshLiveTargetLines(forceAll) {
+      const target = session && session.live;
+      if (!target || target.finalized) return false;
+      const captured = collectTargetLines(target.el);
+      target.width = captured.width;
+      target.height = captured.height;
+      if (!captured.lines.length) {
+        if (forceAll) target.finalized = true;
+        return false;
+      }
+      let complete = forceAll ? captured.lines.length : Math.max(0, captured.lines.length - 1);
+      if (!forceAll && captured.lines.length) {
+        const formulaGroups = new Map();
+        for (const line of captured.lines) {
+          for (const item of line.items) {
+            if (!(item.formulaRows > 1) || !item.formulaKey) continue;
+            let group = formulaGroups.get(item.formulaKey);
+            if (!group) {
+              group = { count: 0, rows: item.formulaRows, cols: item.formulaCols };
+              formulaGroups.set(item.formulaKey, group);
+            }
+            group.count++;
+          }
+        }
+        const lastLine = captured.lines[captured.lines.length - 1];
+        const lastLineClosesFormula = lastLine && lastLine.items.some((item) => {
+          if (!(item.formulaRows > 1) || !item.formulaKey) return false;
+          const group = formulaGroups.get(item.formulaKey);
+          return group && group.count === group.rows * group.cols;
+        });
+        if (lastLineClosesFormula) complete = captured.lines.length;
+      }
+      if (!forceAll) complete = deferPartialFormulaLines(captured.lines, target.lines.length, complete);
+      let added = 0;
+      for (let i = target.lines.length; i < complete; i++) {
+        const line = captured.lines[i];
+        if (!line) break;
+        target.nextSeq = assignLineSeeds(line, target.nextSeq);
+        target.lines.push(line);
+        target.items.push(...line.items);
+        added++;
+      }
+      target.itemCount = target.nextSeq;
+      if (added) rebuildTargetOrders(target);
+      if (added && !target.revealClockStart) target.revealClockStart = performance.now();
+      if (forceAll) target.finalized = true;
+      return added > 0;
+    }
+    function targetRate(target) {
+      if (target.kind === 'live') return revealRate;
+      if (target.isPrompt && target.itemCount > 0) {
+        return Math.min(contextRate, target.itemCount / (CHROMATIC_PROMPT_MIN_MS / 1000));
+      }
+      return contextRate;
+    }
+    function updateTargetReveal(target, now) {
+      if (!target.itemCount) return;
+      if (!target.revealClockStart) target.revealClockStart = now;
+      const elapsed = Math.max(0, now - target.revealClockStart);
+      const allowed = Math.min(target.itemCount, Math.floor((elapsed / 1000) * targetRate(target) + 1e-6));
+      target.revealedItems = Math.max(target.revealedItems, allowed);
+    }
+    function clearLiveHeight(el) {
+      if (!el) return;
+      el.classList.remove('chromatic-clipped');
+      el.style.maxHeight = '';
+    }
+    function formulaGroupFor(target, item) {
+      if (!item || !(item.formulaRows > 1) || !item.formulaKey) return null;
+      return target.formulaGroups.get(item.formulaKey) || null;
+    }
+    function restoreClipPath(target, count) {
+      if (count >= target.itemCount) return '';
+      if (count <= 0) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      const restored = target.restoreOrder[count - 1];
+      const restoredGroup = formulaGroupFor(target, restored);
+      if (restoredGroup && restoredGroup.rect) {
+        const box = target.el.getBoundingClientRect();
+        const bottom = Math.max(0, Math.min(box.height, restoredGroup.rect.bottom));
+        return `polygon(0px 0px, ${box.width}px 0px, ${box.width}px ${bottom}px, 0px ${bottom}px)`;
+      }
+      const width = target.el.getBoundingClientRect().width;
+      let consumed = 0;
+      let current = null;
+      let boundary = width;
+      for (const line of target.lines) {
+        if (consumed + line.items.length >= count) {
+          const within = count - consumed;
+          current = line;
+          boundary = within >= line.items.length ? width : line.items[within - 1].rect.right;
+          break;
+        }
+        consumed += line.items.length;
+      }
+      if (!current) return '';
+      const top = current.top;
+      const bottom = current.bottom;
+      if (!(top > 0.01)) {
+        return `polygon(0px 0px, ${boundary}px 0px, ${boundary}px ${bottom}px, 0px ${bottom}px)`;
+      }
+      return `polygon(0px 0px, ${width}px 0px, ${width}px ${top}px, ${boundary}px ${top}px, ${boundary}px ${bottom}px, 0px ${bottom}px)`;
+    }
+    function convertedClipPath(target, count) {
+      if (count <= 0) return '';
+      const atEnd = count >= target.itemCount;
+      if (atEnd && (target.kind !== 'live' || target.finalized)) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      if (atEnd && !target.itemCount) return '';
+      const revealed = target.revealOrder[count - 1];
+      const revealedGroup = formulaGroupFor(target, revealed);
+      if (revealedGroup && revealedGroup.rect && revealedGroup.maxReveal >= count - 1 && count - 1 < revealedGroup.maxReveal) {
+        const box = target.el.getBoundingClientRect();
+        const top = Math.max(0, Math.min(box.height, revealedGroup.rect.top));
+        return `polygon(0px ${top}px, ${box.width}px ${top}px, ${box.width}px ${box.height}px, 0px ${box.height}px)`;
+      }
+      let consumed = 0;
+      let current = null;
+      for (const line of target.lines) {
+        if (count <= consumed + line.items.length) {
+          current = line;
+          break;
+        }
+        consumed += line.items.length;
+      }
+      if (!current) return '';
+      const boundary = target.items[count - 1].rect.right;
+      const rect = target.el.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) return '';
+      return `polygon(${boundary}px ${current.top}px, ${rect.width}px ${current.top}px, ${rect.width}px ${rect.height}px, 0px ${rect.height}px, 0px ${current.bottom}px, ${boundary}px ${current.bottom}px)`;
+    }
+    function beginRestore(now) {
+      if (!session || session.phase !== 'reveal') return;
+      session.phase = 'restore';
+      session.restoreStartAt = now;
+      session.readyAt = 0;
+      for (const target of session.targets) {
+        if (target.kind === 'live') clearLiveHeight(target.el);
+        target.restoreItems = 0;
+        target.el.style.clipPath = restoreClipPath(target, 0);
+        target.el.classList.remove('chromatic-active');
+      }
+    }
+    function updateRestore(now) {
+      const allowed = Math.max(0, Math.floor(((now - session.restoreStartAt) / 1000) * restoreRate + 1e-6));
+      let done = true;
+      for (const target of session.targets) {
+        target.restoreItems = Math.min(target.itemCount, allowed);
+        const path = restoreClipPath(target, target.restoreItems);
+        if (target.el.style.clipPath !== path) target.el.style.clipPath = path;
+        if (target.restoreItems < target.itemCount) done = false;
+      }
+      return done;
+    }
+    function createSession(debug) {
+      return {
+        debug: !!debug,
+        phase: 'reveal',
+        targets: [],
+        byEl: new Map(),
+        live: null,
+        generationDone: !!debug,
+        liveFinalized: !!debug,
+        readyAt: 0,
+        restoreStartAt: 0
+      };
+    }
+    function endSession() {
+      if (!session) return;
+      for (const target of session.targets) restoreTargetStyle(target.el);
+      session = null;
+      if (!holdAll) setCanvasVisible(false);
+      cacheDirty = true;
+    }
+    function startGenerationSession() {
+      if (!enabled || holdAll) return;
+      if (session) endSession();
+      root.classList.remove('chromatic-active');
+      session = createSession(false);
+      syncSessionTargets();
+      cacheDirty = true;
+      schedule();
+    }
+    function startReplay() {
+      if (!enabled || busy || holdAll) return false;
+      if (session) endSession();
+      session = createSession(true);
+      root.classList.remove('chromatic-active');
+      syncSessionTargets();
+      if (!session.live) {
+        endSession();
+        return false;
+      }
+      refreshLiveTargetLines(true);
+      if (!session.live || !session.live.itemCount) {
+        endSession();
+        return false;
+      }
+      session.liveFinalized = true;
+      state.follow = true;
+      if (state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+      cacheDirty = false;
+      schedule();
+      return true;
+    }
+    function stopReplay() {
+      if (!session || !session.debug) return false;
+      endSession();
+      return true;
+    }
     function setBusy(value) {
       const next = !!value;
       if (next === busy) return;
       busy = next;
-      if (busy) {
-        startStreamSession();
-        schedule();
-      } else if (streamMode) {
-        generationDone = true;
-        finishReadyAt = 0;
-        schedule();
-      }
-    }
-    function drawVisible(items, count, dpr, dx, dy, viewport) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawn = 0;
-      katexBoxes = 0;
-      visibleOpacityCounts = Array(opacityLevels.length).fill(0);
-      visibleOpacityTotal = 0;
-      if (!count) return;
-      drawGlyphItems(items.slice(0, count), dpr, dx, dy, viewport, new Set());
-    }
-    function render() {
-      raf = 0;
       if (!enabled) return;
-      const hold = holdAll;
-      if (!hold && !streamMode) {
-        if (activeTarget || clippedTarget || canvas.style.display !== 'none') clearVisuals();
-        return;
+      if (busy) {
+        if (!holdAll) startGenerationSession();
+      } else if (session && session.phase === 'reveal' && !session.debug) {
+        session.generationDone = true;
+        lastDomChangeAt = performance.now();
+        cacheDirty = true;
+        schedule();
       }
-      const target = hold ? root : currentStreamTarget();
-      if (!target) {
-        clearVisuals();
-        if (!hold && generationDone && !busy) finishStream();
-        return;
-      }
-      const now = performance.now();
+    }
+    function drawEntries(entries) {
       const dpr = Math.max(1, window.devicePixelRatio || 1);
       const w = Math.ceil(innerWidth * dpr), h = Math.ceil(innerHeight * dpr);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
-      setActiveTarget(target);
-      if (hold) clearClipTarget();
-
-      const targetRect = target.getBoundingClientRect();
-      if (!cache || cacheDirty || cache.target !== target || Math.abs(cache.width - targetRect.width) > .5) {
-        cache = collectItems(target);
-        cacheDirty = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawn = 0;
+      katexBoxes = 0;
+      visibleOpacityCounts = Array(opacityLevels.length).fill(0);
+      visibleOpacityTotal = 0;
+      if (!state.scrollEl) {
+        setCanvasVisible(false);
+        return;
       }
-      const total = cache.items.length;
-      let visibleCount = total;
-
-      if (!hold) {
-        if (revealed > total) revealed = total;
-        if (revealed < total) {
-          if (!revealRunning) {
-            revealRunning = true;
-            revealLast = now;
-          } else {
-            const dt = Math.min(.25, Math.max(0, now - revealLast) / 1000);
-            revealLast = now;
-            revealed = Math.min(total, revealed + dt * revealRate);
-          }
-        } else {
-          revealRunning = false;
-        }
-        visibleCount = Math.min(total, Math.floor(revealed + 1e-6));
-        setClipHeight(target, frontierHeight(cache, visibleCount));
-        if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
-        if (generationDone && visibleCount >= total) {
-          if (!finishReadyAt) finishReadyAt = now;
-          if (now - finishReadyAt >= CHROMATIC_DONE_HOLD_MS) {
-            finishStream();
-            return;
-          }
-        } else {
-          finishReadyAt = 0;
-        }
-      } else {
-        finishReadyAt = 0;
-      }
-
-      const after = target.getBoundingClientRect();
-      const dx = after.left - cache.targetLeft;
-      const dy = after.top - cache.targetTop;
       const scrollRect = state.scrollEl.getBoundingClientRect();
       const viewport = {
         left: Math.max(0, scrollRect.left),
@@ -1580,27 +1939,101 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         right: Math.min(innerWidth, scrollRect.right),
         bottom: Math.min(innerHeight, scrollRect.bottom)
       };
-      setCanvasVisible(true);
-      drawVisible(cache.items, visibleCount, dpr, dx, dy, viewport);
-
-      if (!hold) {
-        if (visibleCount < total) {
-          schedule();
-        } else if (generationDone) {
-          if (total === 0) { finishStream(); return; }
-          schedule();
+      for (const entry of entries) {
+        if (!entry.items.length || !entry.el.isConnected) continue;
+        const rect = entry.el.getBoundingClientRect();
+        drawGlyphItems(entry.items, dpr, rect.left, rect.top, viewport, new Set());
+      }
+      if (drawn > 0) setCanvasVisible(true);
+      else if (canvas.style.display !== 'none') setCanvasVisible(false);
+    }
+    function renderHold() {
+      if (cacheDirty || !holdCache) {
+        const captured = collectTargetLines(root);
+        holdCache = { items: captured.lines.flatMap((line) => line.items) };
+        cacheDirty = false;
+      }
+      root.classList.add('chromatic-active');
+      drawEntries([{ el: root, items: holdCache.items }]);
+    }
+    function render() {
+      raf = 0;
+      if (!enabled) return;
+      const now = performance.now();
+      if (holdAll) {
+        renderHold();
+        return;
+      }
+      if (!session) {
+        if (canvas.style.display !== 'none') setCanvasVisible(false);
+        return;
+      }
+      let allRevealed = true;
+      if (session.phase === 'reveal') {
+        if (cacheDirty) {
+          syncSessionTargets();
+          refreshLiveTargetLines(false);
+          cacheDirty = false;
+        }
+        if (session.generationDone && !session.liveFinalized) {
+          if (now - lastDomChangeAt >= CHROMATIC_FINAL_SETTLE_MS) {
+            syncSessionTargets();
+            if (session.live) refreshLiveTargetLines(true);
+            session.liveFinalized = true;
+            cacheDirty = false;
+          }
+        }
+        for (const target of session.targets) {
+          updateTargetReveal(target, now);
+          if (target.revealedItems < target.itemCount) allRevealed = false;
+        }
+        for (const target of session.targets) {
+          const clip = convertedClipPath(target, target.revealedItems);
+          if (target.el.style.clipPath !== clip) target.el.style.clipPath = clip;
+        }
+        if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+        if (session.liveFinalized && allRevealed) {
+          if (!session.readyAt) session.readyAt = now;
+          if (now - session.readyAt >= CHROMATIC_DONE_HOLD_MS) beginRestore(now);
         } else {
-          revealRunning = false;
+          session.readyAt = 0;
         }
       }
+      if (session.phase === 'restore') {
+        if (updateRestore(now)) {
+          endSession();
+          return;
+        }
+      }
+      const entries = [];
+      for (const target of session.targets) {
+        if (session.phase === 'reveal') {
+          if (target.revealedItems > 0) {
+            entries.push({ el: target.el, items: target.revealOrder.slice(0, target.revealedItems) });
+          }
+        } else if (target.restoreItems < target.itemCount) {
+          entries.push({ el: target.el, items: target.restoreOrder.slice(target.restoreItems) });
+        }
+      }
+      drawEntries(entries);
+      let needMore = false;
+      if (session.phase === 'reveal') {
+        for (const target of session.targets) {
+          if (target.revealedItems < target.itemCount) { needMore = true; break; }
+        }
+        if (session.liveFinalized && allRevealed) needMore = true;
+        if (session.generationDone && !session.liveFinalized) needMore = true;
+      } else if (session.phase === 'restore') {
+        needMore = true;
+      }
+      if (needMore) schedule();
     }
     function schedule() {
       if (enabled && !raf) raf = requestAnimationFrame(render);
     }
-    const resizeObserver = new ResizeObserver(schedule);
     function markDirty() {
       cacheDirty = true;
-      finishReadyAt = 0;
+      lastDomChangeAt = performance.now();
       schedule();
     }
     const observer = new MutationObserver(markDirty);
@@ -1613,14 +2046,32 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       attributes: true,
       attributeFilter: ['open']
     });
-    addEventListener('resize', markDirty, { passive: true });
+    const invalidateLayout = () => { cacheDirty = true; schedule(); };
+    new ResizeObserver(invalidateLayout).observe(state.scrollEl);
+    addEventListener('resize', invalidateLayout, { passive: true });
     // Scroll events are not composed out of the Shadow DOM, so attach to the
     // actual scroller and the overlay root.
-    const scrollSchedule = () => { if (holdAll || streamMode) schedule(); };
+    const scrollSchedule = () => { if (holdAll || session) schedule(); };
     state.scrollEl.addEventListener('scroll', scrollSchedule, { passive: true });
     state.app.addEventListener('scroll', scrollSchedule, { passive: true, capture: true });
-    if (document.fonts) document.fonts.ready.then(markDirty);
-
+    if (document.fonts) document.fonts.ready.then(invalidateLayout);
+    function setHoldAllMode(value) {
+      const next = !!value;
+      if (next) {
+        if (session) endSession();
+        holdAll = true;
+        holdCache = null;
+        cacheDirty = true;
+        schedule();
+        return;
+      }
+      holdAll = false;
+      root.classList.remove('chromatic-active');
+      holdCache = null;
+      cacheDirty = true;
+      if (enabled && busy && !session && state.blocks) startGenerationSession();
+      schedule();
+    }
     function opacityCountsFor(items) {
       const counts = Array(opacityLevels.length).fill(0);
       for (const item of items) {
@@ -1654,13 +2105,19 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         visualEntropy
       };
     }
+    function generatedItems() {
+      if (holdAll) return holdCache ? holdCache.items : [];
+      if (session) return session.targets.flatMap((target) => target.items);
+      return [];
+    }
     function histogramSnapshot() {
-      const generatedCounts = cache ? opacityCountsFor(cache.items) : Array(opacityLevels.length).fill(0);
+      const items = generatedItems();
+      const generatedCounts = opacityCountsFor(items);
       const visibleCounts = Array(opacityLevels.length).fill(0);
       for (let i = 0; i < visibleCounts.length; i++) visibleCounts[i] = visibleOpacityCounts[i] || 0;
       return {
         paletteId: activePaletteId,
-        active: holdAll || streamMode,
+        active: holdAll || !!session,
         config: {
           opacityLevels: opacityLevels.slice(),
           opacityWeights: opacityWeights.slice(),
@@ -1668,7 +2125,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
           visualEntropy
         },
         effectiveOpacityLevels: opacityLevels.map((level) => effectiveOpacity(level)),
-        generated: buildHistogram(generatedCounts, cache ? cache.total : 0),
+        generated: buildHistogram(generatedCounts, items.length),
         visible: buildHistogram(visibleCounts, visibleOpacityTotal)
       };
     }
@@ -1697,34 +2154,25 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
 
     return {
       setEnabled(value) {
-        enabled = Boolean(value);
-        if (!enabled) {
+        const next = Boolean(value);
+        if (!next) {
+          enabled = false;
           cancelAnimationFrame(raf);
           raf = 0;
-          streamMode = false;
-          replaying = false;
-          generationDone = false;
-          revealed = 0;
-          revealRunning = false;
-          finishReadyAt = 0;
+          if (session) endSession();
+          root.classList.remove('chromatic-active');
+          holdCache = null;
+          setCanvasVisible(false);
           cacheDirty = true;
-          clearVisuals();
           return;
         }
+        enabled = true;
         cacheDirty = true;
-        if (busy) startStreamSession();
+        if (busy && !holdAll && !session) startGenerationSession();
         schedule();
       },
       setBusy,
-      setHoldAll(value) {
-        holdAll = !!value;
-        if (holdAll && replaying) {
-          replaying = false;
-          finishStream();
-        }
-        cacheDirty = true;
-        schedule();
-      },
+      setHoldAll: setHoldAllMode,
       startReplay,
       stopReplay,
       setRevealRate(value) {
@@ -1733,17 +2181,71 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
         revealRate = Math.max(1, Math.min(2000, rate));
         schedule();
       },
+      setChromaticRates(next) {
+        if (!next || typeof next !== 'object') return;
+        const clamp = (value) => Math.max(1, Math.min(20000, Number(value)));
+        if (Number(next.live) > 0) revealRate = clamp(next.live);
+        if (Number(next.context) > 0) contextRate = clamp(next.context);
+        if (Number(next.restore) > 0) restoreRate = clamp(next.restore);
+        schedule();
+      },
       get enabled() { return enabled; },
       get glyphs() { return drawn; },
       get katexBoxes() { return katexBoxes; },
       get paletteId() { return activePaletteId; },
       get renderConfig() { return renderConfigSnapshot(); },
       get opacityHistogram() { return histogramSnapshot(); },
-      get streaming() { return streamMode; },
-      get replaying() { return replaying; },
+      get streaming() { return !!session; },
+      get replaying() { return !!(session && session.debug); },
+      get phase() { return session ? session.phase : holdAll ? 'hold' : 'idle'; },
       get holdAll() { return holdAll; },
-      get revealed() { return Math.floor(revealed); },
-      get total() { return cache ? cache.total : 0; },
+      get revealed() {
+        if (session && session.live) return session.live.revealedItems;
+        if (holdAll && holdCache) return holdCache.items.length;
+        return 0;
+      },
+      get total() {
+        if (session && session.live) return session.live.itemCount;
+        if (holdAll && holdCache) return holdCache.items.length;
+        return 0;
+      },
+      get targets() {
+        if (!session) return [];
+        return session.targets.map((target) => ({
+          kind: target.kind,
+          prompt: target.isPrompt,
+          lines: target.lines.length,
+          total: target.itemCount,
+          revealed: target.revealedItems,
+          restored: target.restoreItems,
+          finalized: target.finalized,
+          active: target.el.classList.contains('chromatic-active'),
+          clipped: target.el.classList.contains('chromatic-clipped'),
+          clipPath: target.el.style.clipPath
+        }));
+      },
+      get rates() { return { live: revealRate, context: contextRate, restore: restoreRate }; },
+      get promptMinMs() { return CHROMATIC_PROMPT_MIN_MS; },
+      get formulaOrders() {
+        if (!session) return [];
+        return session.targets.flatMap((target) => [...target.formulaGroups.values()].map((group) => ({
+          rows: group.rows,
+          cols: group.cols,
+          reveal: [...group.items].sort((a, b) => a.revealIndex - b.revealIndex)
+            .map((item) => [item.formulaRow, item.formulaCol]),
+          restore: [...group.items].sort((a, b) => a.restoreIndex - b.restoreIndex)
+            .map((item) => [item.formulaRow, item.formulaCol])
+        })));
+      },
+      get debugItems() {
+        const items = session && session.live ? session.live.items : generatedItems();
+        return items.map((item) => ({
+          text: item.text,
+          seq: item.seq,
+          seed: item.seed,
+          rect: item.rect
+        }));
+      },
       setPalette(id) {
         applyPalette(id);
         schedule();
@@ -1799,7 +2301,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     .ht-tab-add:hover { background: var(--active); }
     .ht-tab-empty { display: inline-flex; align-items: center; padding: 0.15em 1ch; color: var(--muted); flex: 0 0 auto; }
     .ht-chrome { flex: 0 0 auto; position: relative; z-index: 3; padding: 0.75em var(--term-gutter) 0; background: var(--bg); }
-    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.25em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; }
+    .ht-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0.25em var(--term-gutter) 0.5em; scrollbar-width: none; -ms-overflow-style: none; overscroll-behavior: contain; overflow-anchor: none; }
     .ht-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
     .ht-stream { min-width: 0; width: 100%; }
     .ht-banner { margin: 0 0 0.5em; }
@@ -2325,17 +2827,42 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
     state.signature = signature;
 
     const oldTop = state.scrollEl ? state.scrollEl.scrollTop : 0;
-    const oldBottomGap = state.scrollEl ? state.scrollEl.scrollHeight - state.scrollEl.scrollTop - state.scrollEl.clientHeight : 0;
     const rows = [];
+    const nodes = state.renderNodes;
+
+    // Keep the transcript elements that did not change. The Chromatic layer
+    // works on captured blocks and clips, so replacing every row on each
+    // streamed token would move and recolour blocks the reader has already
+    // seen. Reuse each row and only patch the body that actually changed.
+    const ensureRow = (key, kind, className, glyph) => {
+      let node = nodes.get(key);
+      if (!node || node.dataset.htKind !== kind) {
+        node = document.createElement('div');
+        node.dataset.htRow = key;
+        node.dataset.htKind = kind;
+        if (glyph) {
+          const marker = document.createElement('span');
+          marker.className = 'ht-glyph';
+          marker.textContent = glyph;
+          const body = document.createElement('div');
+          body.className = 'ht-body';
+          node.append(marker, body);
+        }
+        nodes.set(key, node);
+      }
+      if (node.className !== className) node.className = className;
+      return node;
+    };
 
     const insertLocalAt = (index) => {
       for (const local of state.localRows) {
         if (local.after !== index) continue;
-        rows.push(
-          `<div class="ht-msg system ${esc(local.level || '')}">` +
-            `<span class="ht-glyph">·</span><div class="ht-body">${esc(local.text)}</div>` +
-          `</div>`
-        );
+        const key = `l:${local.id}`;
+        const node = ensureRow(key, 'local', `ht-msg system ${local.level || ''}`, '·');
+        const body = node.querySelector('.ht-body');
+        const text = local.text || '';
+        if (body && body.textContent !== text) body.textContent = text;
+        rows.push(node);
       }
     };
 
@@ -2344,23 +2871,41 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       insertLocalAt(i);
       const msg = state.messages[i];
       if (msg.role === 'user') {
-        if (!firstUser) rows.push('<div class="ht-turn-divider">───</div>');
+        if (!firstUser) rows.push(ensureRow(`d:${i}`, 'divider', 'ht-turn-divider'));
         firstUser = false;
-        rows.push(
-          `<div class="ht-msg user"><span class="ht-glyph">❯</span><div class="ht-body">${esc(msg.content)}</div></div>`
-        );
+        const node = ensureRow(`m:${i}:user`, 'message', 'ht-msg user', '❯');
+        const body = node.querySelector('.ht-body');
+        if (body && body.textContent !== msg.content) body.textContent = msg.content;
+        rows.push(node);
       } else {
+        const node = ensureRow(`m:${i}:assistant`, 'message', 'ht-msg assistant', '┊');
+        const body = node.querySelector('.ht-body');
         const thinking = msg.thinking
           ? `<details class="ht-think" open><summary>Thinking <span class="ht-think-meta">· ${esc(String(msg.thinking.length))} chars</span></summary><div class="ht-think-body">${renderMarkdown(msg.thinking)}</div></details>`
           : '';
-        rows.push(
-          `<div class="ht-msg assistant"><span class="ht-glyph">┊</span><div class="ht-body">${thinking}${renderMarkdown(msg.content)}</div></div>`
-        );
+        const html = `${thinking}${renderMarkdown(msg.content)}`;
+        if (body && node.__hermesHtml !== html) {
+          body.innerHTML = html;
+          node.__hermesHtml = html;
+        }
+        rows.push(node);
       }
     }
     insertLocalAt(state.messages.length);
 
-    state.messagesEl.innerHTML = rows.join('');
+    const desired = new Set(rows);
+    for (const [key, node] of [...nodes]) {
+      if (!desired.has(node)) nodes.delete(key);
+    }
+    for (const child of [...state.messagesEl.children]) {
+      if (!desired.has(child)) child.remove();
+    }
+    let anchor = null;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const node = rows[i];
+      if (state.messagesEl.children[i] !== node) state.messagesEl.insertBefore(node, anchor);
+      anchor = node;
+    }
 
     if (state.scrollEl) {
       if (state.firstRender) {
@@ -2379,7 +2924,8 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   function refresh(force) {
     if (!state.enabled || !state.built) return;
     const url = location.href;
-    if (url !== state.url) {
+    const urlChanged = url !== state.url;
+    if (urlChanged) {
       state.url = url;
       state.localRows = [];
       state.follow = true;
@@ -2411,6 +2957,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       addLocal('transcript read failed: ' + (err && err.message ? err.message : String(err)), 'error');
       messages = state.messages;
     }
+    if (!urlChanged) messages = mergeNativeMessages(state.messages, messages);
     state.messages = messages;
 
     const busy = deepseekBusy();
@@ -2434,7 +2981,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   }
 
   function addLocal(text, level) {
-    state.localRows.push({ text, level: level || 'info', after: state.messages.length });
+    state.localRows.push({ id: ++state.localSeq, text, level: level || 'info', after: state.messages.length });
     if (state.localRows.length > 30) state.localRows.splice(0, state.localRows.length - 30);
     renderMessages(false);
     renderStatus();
@@ -2944,7 +3491,7 @@ ${COMMAND_GROUPS.map((group) => {
     { command: '/stop', group: 'Response', meta: 'Stop the current response', run: stopGeneration },
     { command: '/blocks', group: 'Color blocks', meta: 'Toggle blocks during response streaming', run: () => setBlocks(!state.blocks) },
     { command: '/blocks-all', group: 'Color blocks', meta: 'Debug: replace text with blocks that stay on', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
-    { command: '/blocks-play', group: 'Color blocks', meta: 'Debug: scroll-play the block flow animation', run: toggleBlockPlayback },
+    { command: '/blocks-play', group: 'Color blocks', meta: 'Debug: scroll-play prompt/context block flow', run: toggleBlockPlayback },
     { command: '/blocks-stats', group: 'Color blocks', meta: 'Debug: opacity level histogram', run: showChromaticStats },
     { command: '/blocks-palette', group: 'Color blocks', meta: 'Choose the color-block palette', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({
