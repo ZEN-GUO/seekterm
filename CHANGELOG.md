@@ -4,6 +4,12 @@
 
 - Animate all four artworks during response generation with pre-rendered 3D
   height frames while keeping their character grids and surrounding layout fixed.
+- Play a one-shot all-blocks-to-text restore whenever the overlay switches
+  conversation tabs, so a newly selected chat briefly loads as a full block
+  transcript before revealing its text.
+- Stop block effects from forcing the transcript to the bottom: new responses
+  preserve the current scroll position, `/blocks-all` holds its anchor, and
+  `/blocks-play` no longer auto-scrolls.
 
 ## 0.13.0 — 2026-12-27
 

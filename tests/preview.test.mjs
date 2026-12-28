@@ -1097,6 +1097,97 @@ test('Chromatic blockifies prompt/context and freezes every shown live block', {
   }
 });
 
+test('Chromatic tab switch starts from full blocks and restores original text', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    await page.goto(`${baseUrl}/deepseek/preview.html`);
+    await page.waitForFunction(() => window.__hermesTui?.state?.built === true && window.__hermesTui.state.messages.length >= 2);
+    await page.evaluate(() => {
+      const api = window.__hermesTui;
+      api.state.chromaticLayer.setChromaticRates({ restore: 1 });
+      api.state.follow = false;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      root.querySelector('#ht-scroll').scrollTop = 0;
+      window.__HERMES_TUI_PREVIEW__.sessionId = 'switch-target';
+      api.state.tabSwitchRequested = true;
+      api.refresh();
+    });
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return layer.streaming && layer.phase === 'restore';
+    }, { timeout: 4000 });
+    const before = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return {
+        targets: layer.targets,
+        scrollTop: root.querySelector('#ht-scroll').scrollTop,
+        active: root.querySelectorAll('.chromatic-active').length
+      };
+    });
+    assert.ok(before.targets.length >= 2, 'the switched conversation should be a set of restore targets');
+    assert.ok(before.targets.every((target) => target.revealed === target.total && target.restored === 0),
+      'a tab switch should start with every target fully converted to blocks');
+    assert.ok(before.targets.every((target) => target.clipPath), 'the text should be clipped while blocks are held');
+    assert.equal(before.active, 0, 'tab transition should not rely on global text transparency');
+    await page.waitForTimeout(80);
+    const held = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return {
+        scrollTop: root.querySelector('#ht-scroll').scrollTop,
+        canvas: getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display,
+        glyphs: window.__hermesTui.state.chromaticLayer.glyphs
+      };
+    });
+    assert.equal(held.scrollTop, before.scrollTop, 'the tab-switch block effect should not move the transcript');
+    assert.equal(held.canvas, 'block');
+    assert.ok(held.glyphs > 0, 'the fully converted state should draw blocks before restoring');
+    await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ restore: 4000 }));
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      return !layer.streaming &&
+        root.querySelectorAll('.chromatic-active').length === 0 &&
+        [...root.querySelectorAll('.ht-body')].every((el) => !el.style.clipPath) &&
+        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
+    }, { timeout: 10000 });
+    await page.evaluate(() => window.__hermesTui.setBlockHold(true));
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const scroll = root.querySelector('#ht-scroll');
+      return layer.holdAll && layer.glyphs > 0 && scroll.scrollHeight > scroll.clientHeight;
+    });
+    const holdScroll = await page.evaluate(async () => {
+      const api = window.__hermesTui;
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const scroll = root.querySelector('#ht-scroll');
+      scroll.scrollTop = 0;
+      api.state.follow = true;
+      const message = document.querySelector('#messages .ds-message');
+      const body = message.querySelector('.fbb737a4') || message.querySelector('.ds-markdown');
+      body.textContent += ' scroll anchor probe';
+      api.refresh();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return {
+        top: scroll.scrollTop,
+        max: scroll.scrollHeight - scroll.clientHeight,
+        follow: api.state.follow,
+        holdAll: api.state.chromaticLayer.holdAll
+      };
+    });
+    assert.ok(holdScroll.max > 0, 'the preview fixture should be scrollable for the hold-scroll check');
+    assert.equal(holdScroll.holdAll, true);
+    assert.equal(holdScroll.top, 0, 'debug hold mode should not follow new content to the bottom');
+    await page.evaluate(() => window.__hermesTui.setBlockHold(false));
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('mixed prose, inline code and KaTeX share aligned seamless rows', { timeout: 60_000 }, async () => {
   const { server, baseUrl } = await startServer(ROOT);
   const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });

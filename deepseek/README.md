@@ -95,9 +95,15 @@ is the main variant; the ChatGPT version is archived at
   each block so the formula text is replaced exactly where its block appears. Converted characters
   are hidden from painting by the clip while their text remains in the DOM; unconverted text stays
   visible. Blocks never remain as the resting live mode.
+  Switching conversation tabs (overlay tabs, Alt+1..7, or in-page session navigation) triggers a
+  one-shot **all-blocks → text** load: the newly loaded conversation is captured fully blocked,
+  holds for 220 ms, then restores text in place. The transition is skipped while a response is
+  streaming, while `/blocks-all` is holding, or when block mode is off. Block effects and new
+  responses no longer force the transcript to the bottom; they keep the current scroll position
+  and only follow when the reader was already at the bottom.
   The two block-display debug modes are: `/blocks-all` keeps the whole transcript as blocks
-  (session-only, off by default), and `/blocks-play` replays the prompt/context/answer flow with
-  auto-scroll (repeat the command to stop).
+  (session-only, off by default), and `/blocks-play` replays the prompt/context/answer flow
+  (repeat the command to stop).
   `/blocks-palette` opens the 16-template picker from `chromatic-palettes.md`; `/blocks-palette-<id>` selects a
   template directly. The default template is **CMYK** (`/blocks-palette-cmyk`), including the regular
   five-level opacity ladder; special templates use their own `opacityLevels`. Palette choice is
@@ -147,7 +153,7 @@ when typing `/blocks-palette-`.
 | `/stop` | Stop the current response. |
 | `/blocks` | Toggle the streaming block layer (default on). |
 | `/blocks-all` | Debug: replace the transcript with blocks that stay on. |
-| `/blocks-play` | Debug: replay the prompt/context/answer block flow (auto-scroll). |
+| `/blocks-play` | Debug: replay the prompt/context/answer block flow. |
 | `/blocks-stats` | Open the debug opacity histogram for generated and visible blocks. |
 | `/blocks-palette` / `/blocks-palette-<id>` | Choose a color-block palette / select one by ID. |
 | `/refresh` | Re-read the current DeepSeek conversation. |
@@ -234,14 +240,17 @@ The test chats used for this pass are synthetic and safe to inspect:
 - **KaTeX display math** — a follow-up in the `12*17=204` chat asked for a display integral and an
   inline `E = mc^2`; the overlay showed both with one `.katex-display`, no fallback and no raw math
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
-- **Chromatic stream and debug modes (v0.13.0)** — the installed Tampermonkey script was reloaded on
+- **Chromatic stream and debug modes (v0.13.1)** — the installed Tampermonkey script was reloaded on
   the real DeepSeek page. A live response showed the prompt target converting over multiple visible
   frames (420 ms floor), a multi-row matrix display formula exposing a 4×6 diagonal conversion and
-  reverse restoration order, and the unconverted trailing text staying on screen. The final state
-  cleared every clip and canvas. `/blocks-all` preserved scrollTop across toggles with
-  `overflow-anchor: none`. In a long synthetic conversation where DeepSeek temporarily unmounted
-  offscreen rows, the overlay retained every message body and included them as prompt/context/live
-  block targets; `/blocks-play` replayed the full transcript flow.
+  reverse restoration order, and the unconverted trailing text staying on screen. A production
+  scroll-up test kept the overlay at `scrollTop: 0` while a new response arrived and its reveal ran.
+  Switching tabs produced a fully blocked target set (all targets reported `revealed === total`)
+  followed by an in-place all-blocks-to-text restoration with a 220 ms hold. The final state cleared
+  every clip and canvas. In a long synthetic conversation where DeepSeek temporarily unmounted
+  offscreen rows, the overlay retained every message body and included them as
+  prompt/context/live block targets; `/blocks-play` replayed the full transcript flow without
+  changing scroll.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,
@@ -358,7 +367,10 @@ running a build first.
   the live answer. Complete lines are frozen before display; a live line that is still changing is
   held until its line break, but its raw streaming text remains visible until converted. Conversion
   runs character by character at 320 blocks/second for the new answer and 1,600 for context; text
-  restoration consumes 1,920 blocks/second.
+  restoration consumes 1,920 blocks/second. The transcript opts out of browser scroll anchoring
+  (`overflow-anchor: none`); `/blocks-all`, `/blocks-play`, and the tab-switch transition leave the
+  scroll position alone, and normal generation only follows the bottom when the reader was already
+  near it before sending.
   If DeepSeek temporarily unmounts offscreen rows while streaming, the overlay keeps the known
   message prefix so those prompt/context rows remain in the block animation.
 - Retrying, editing or branching messages is not mirrored; use a native DeepSeek control for that.

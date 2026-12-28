@@ -25,6 +25,7 @@
   const STORE_ENABLED = 'hermesTui.enabled.v1';
   const STORE_BLOCKS = 'hermesTui.blocks.v1';
   const TABS_KEY = 'hermesTui.deepseek.tabs.v1';
+  const TAB_SWITCH_KEY = 'hermesTui.deepseek.tabSwitch.v1';
   const WHALE_STYLE_KEY = 'hermesTui.deepseek.whaleStyle.v1';
   const WHALE_FRAMES = /* __HERMES_WHALE_FRAMES__ */ null;
   const EXTRA_ART_FRAMES = /* __HERMES_EXTRA_ART_FRAMES__ */ null;
@@ -70,6 +71,7 @@
   const CHROMATIC_CONTEXT_RATE = 1600;
   const CHROMATIC_RESTORE_RATE = 1920;
   const CHROMATIC_PROMPT_MIN_MS = 420;
+  const CHROMATIC_TAB_HOLD_MS = 220;
   const CHROMATIC_FINAL_SETTLE_MS = 120;
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
@@ -296,6 +298,10 @@
     picker: null,
     suggestions: [],
     chromaticLayer: null,
+    tabSwitchRequested: false,
+    tabTransitionPending: null,
+    tabTransitionTimer: 0,
+    lastNativeChangeAt: Date.now(),
     suggestionIndex: 0,
     syncTimer: 0,
     observer: null,
@@ -1867,6 +1873,34 @@
       cacheDirty = true;
       schedule();
     }
+    function startTabTransition() {
+      if (!enabled || busy || holdAll || !state.blocks) return false;
+      if (session) endSession();
+      root.classList.remove('chromatic-active');
+      session = createSession(false);
+      syncSessionTargets();
+      if (session.live) refreshLiveTargetLines(true);
+      for (const target of [...session.targets]) {
+        if (!target.itemCount) dropTarget(target);
+      }
+      if (!session.targets.length) {
+        endSession();
+        return false;
+      }
+      session.generationDone = true;
+      session.liveFinalized = true;
+      session.phase = 'restore';
+      session.restoreStartAt = performance.now() + CHROMATIC_TAB_HOLD_MS;
+      for (const target of session.targets) {
+        target.revealedItems = target.itemCount;
+        target.restoreItems = 0;
+        target.el.classList.remove('chromatic-active', 'chromatic-clipped');
+        target.el.style.clipPath = restoreClipPath(target, 0);
+      }
+      cacheDirty = false;
+      schedule();
+      return true;
+    }
     function startReplay() {
       if (!enabled || busy || holdAll) return false;
       if (session) endSession();
@@ -1883,8 +1917,6 @@
         return false;
       }
       session.liveFinalized = true;
-      state.follow = true;
-      if (state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
       cacheDirty = false;
       schedule();
       return true;
@@ -1983,7 +2015,6 @@
           const clip = convertedClipPath(target, target.revealedItems);
           if (target.el.style.clipPath !== clip) target.el.style.clipPath = clip;
         }
-        if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
         if (session.liveFinalized && allRevealed) {
           if (!session.readyAt) session.readyAt = now;
           if (now - session.readyAt >= CHROMATIC_DONE_HOLD_MS) beginRestore(now);
@@ -2165,6 +2196,7 @@
       },
       setBusy,
       setHoldAll: setHoldAllMode,
+      startTabTransition,
       startReplay,
       stopReplay,
       setRevealRate(value) {
@@ -2664,12 +2696,14 @@
     state.chromaticLayer = installChromaticLayer();
 
     state.observer = new MutationObserver(() => {
+      state.lastNativeChangeAt = Date.now();
       if (!state.enabled || state.overlay) return;
       if (state.syncTimer) return;
+      const delay = state.tabSwitchRequested || state.tabTransitionPending ? 20 : 260;
       state.syncTimer = window.setTimeout(() => {
         state.syncTimer = 0;
         refresh();
-      }, 260);
+      }, delay);
     });
     state.observer.observe(document.documentElement, {
       childList: true,
@@ -2904,7 +2938,7 @@
         state.firstRender = false;
         if (!state.messages.length) state.scrollEl.scrollTop = 0;
         else state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
-      } else if (state.follow) {
+      } else if (state.follow && !(state.chromaticLayer && state.chromaticLayer.holdAll)) {
         state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
       } else {
         state.scrollEl.scrollTop = oldTop;
@@ -2913,8 +2947,59 @@
     return true;
   }
 
+  function scheduleTabTransitionRetry(delay) {
+    if (state.tabTransitionTimer) window.clearTimeout(state.tabTransitionTimer);
+    state.tabTransitionTimer = window.setTimeout(() => {
+      state.tabTransitionTimer = 0;
+      maybeStartTabTransition();
+    }, Math.max(20, delay));
+  }
+
+  function maybeStartTabTransition() {
+    const pending = state.tabTransitionPending;
+    if (!pending) return;
+    if (state.sessionId !== pending.sessionId || state.sessionId === 'new') {
+      state.tabTransitionPending = null;
+      return;
+    }
+    if (!state.blocks || !state.chromaticLayer || !state.chromaticLayer.enabled || state.chromaticLayer.holdAll) {
+      state.tabTransitionPending = null;
+      return;
+    }
+    if (state.busy || state.sending) {
+      state.tabTransitionPending = null;
+      return;
+    }
+    if (!state.messages.length) {
+      if (Date.now() - pending.at < 4000) scheduleTabTransitionRetry(140);
+      else state.tabTransitionPending = null;
+      return;
+    }
+    const settle = 20;
+    const elapsed = Date.now() - state.lastNativeChangeAt;
+    if (elapsed < settle) {
+      scheduleTabTransitionRetry(settle - elapsed + 10);
+      return;
+    }
+    if (state.overlay) {
+      scheduleTabTransitionRetry(120);
+      return;
+    }
+    if (state.chromaticLayer.startTabTransition()) {
+      state.tabTransitionPending = null;
+    } else if (Date.now() - pending.at < 4000) {
+      scheduleTabTransitionRetry(140);
+    } else {
+      state.tabTransitionPending = null;
+    }
+  }
+
   function refresh(force) {
     if (!state.enabled || !state.built) return;
+    const previousSessionId = state.sessionId;
+    let switchMarker = false;
+    try { switchMarker = sessionStorage.getItem(TAB_SWITCH_KEY) === '1'; } catch (_) {}
+    const explicitSwitch = state.tabSwitchRequested || switchMarker;
     const url = location.href;
     const urlChanged = url !== state.url;
     if (urlChanged) {
@@ -2931,6 +3016,23 @@
     if (state.panelEls.cwd) state.panelEls.cwd.textContent = session.cwd;
     if (state.panelEls.session) state.panelEls.session.textContent = session.sessionId;
     if (state.panelEls.model) state.panelEls.model.textContent = state.model;
+
+    let tabRequest = false;
+    let consumeSwitch = false;
+    if (session.sessionId === 'new') {
+      state.tabTransitionPending = null;
+    } else {
+      const changedSession = !!previousSessionId && previousSessionId !== 'new' && previousSessionId !== session.sessionId;
+      const explicitArrived = explicitSwitch && (
+        previousSessionId === '' || previousSessionId === 'new' || previousSessionId !== session.sessionId
+      );
+      tabRequest = changedSession || explicitArrived;
+      consumeSwitch = tabRequest;
+    }
+    if (consumeSwitch) {
+      state.tabSwitchRequested = false;
+      try { sessionStorage.removeItem(TAB_SWITCH_KEY); } catch (_) {}
+    }
 
     const toggles = deepseekToggles();
     state.think = toggles.think ? toggles.thinkOn : null;
@@ -2960,10 +3062,16 @@
     if (!busy) state.busySince = 0;
     state.busy = busy;
     if (state.chromaticLayer) state.chromaticLayer.setBusy(busy);
+    if (tabRequest) {
+      state.tabTransitionPending = !busy && !state.sending
+        ? { sessionId: session.sessionId, at: Date.now() }
+        : null;
+    }
 
     renderMessages(false);
     renderStatus();
     renderPanelSummary();
+    maybeStartTabTransition();
     if (force) scheduleRefresh(60);
   }
 
@@ -3197,6 +3305,8 @@
       focusComposer();
       return;
     }
+    state.tabSwitchRequested = true;
+    try { sessionStorage.setItem(TAB_SWITCH_KEY, '1'); } catch (_) {}
     const anchor = Array.from(document.querySelectorAll('a[href]')).find((a) => a.href === tab.href);
     if (anchor) anchor.click(); else location.href = tab.href;
   }
@@ -3483,7 +3593,7 @@ ${COMMAND_GROUPS.map((group) => {
     { command: '/stop', group: 'Response', meta: 'Stop the current response', run: stopGeneration },
     { command: '/blocks', group: 'Color blocks', meta: 'Toggle blocks during response streaming', run: () => setBlocks(!state.blocks) },
     { command: '/blocks-all', group: 'Color blocks', meta: 'Debug: replace text with blocks that stay on', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
-    { command: '/blocks-play', group: 'Color blocks', meta: 'Debug: scroll-play prompt/context block flow', run: toggleBlockPlayback },
+    { command: '/blocks-play', group: 'Color blocks', meta: 'Debug: replay prompt/context block flow', run: toggleBlockPlayback },
     { command: '/blocks-stats', group: 'Color blocks', meta: 'Debug: opacity level histogram', run: showChromaticStats },
     { command: '/blocks-palette', group: 'Color blocks', meta: 'Choose the color-block palette', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({
@@ -3645,7 +3755,8 @@ ${COMMAND_GROUPS.map((group) => {
       state.inputEl.value = '';
       autoGrow();
       hideSuggestions();
-      state.follow = true;
+      state.follow = !!state.scrollEl &&
+        state.scrollEl.scrollHeight - state.scrollEl.scrollTop - state.scrollEl.clientHeight < 2;
       window.setTimeout(focusComposer, 0);
       window.setTimeout(() => {
         refresh();
