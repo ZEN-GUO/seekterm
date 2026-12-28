@@ -131,14 +131,59 @@ for (const frame of whale.frames) {
     const rows = isColor ? whale.colorRows : whale.rows;
     assert(typeof frame[name] === 'string' && frame[name].split('\n').length === rows && frame[name].split('\n').every(row => row.length === width), `invalid whale frame ${name}`);
     if (name !== 'rgb') {
-      // Verify both the cropped area and the one retained blank row per edge.
+      // Ensure the original renders leave room around the model at every angle.
       const emptyRows = name === 'color' ? 5 : 4;
       const lines = frame[name].split('\n');
       assert([...lines.slice(0, emptyRows), ...lines.slice(-emptyRows)].every(row => !row.trim()), `whale frame ${name} would be clipped by the display crop`);
     }
   }
 }
-const withWhale = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(whale));
+// Keep the source grids intact, but use one symmetric crop window for every
+// angle. Cropping each frame to its own content bounding box makes the
+// artwork jump horizontally as it rotates; sharing the crop keeps the source
+// frame center fixed while still removing empty outer edges. Color codes use
+// two characters per glyph and are cropped along the same window as glyphs.
+function contentBounds(text) {
+  const rows = text.split('\n');
+  let left = rows[0].length, right = -1, top = rows.length, bottom = -1;
+  for (let y = 0; y < rows.length; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      if (rows[y][x] === ' ') continue;
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = y;
+    }
+  }
+  assert(right >= left && bottom >= top, 'art animation has an empty frame');
+  return { left, right, top, bottom };
+}
+function sharedCrop(frames, style, cols, rows) {
+  let left = cols, right = -1, top = rows, bottom = -1;
+  for (const frame of frames) {
+    const area = contentBounds(frame[style]);
+    left = Math.min(left, area.left); right = Math.max(right, area.right);
+    top = Math.min(top, area.top); bottom = Math.max(bottom, area.bottom);
+  }
+  const trimX = Math.min(left, cols - 1 - right);
+  const trimY = Math.min(top, rows - 1 - bottom);
+  return { left: trimX, right: cols - 1 - trimX, top: trimY, bottom: rows - 1 - trimY };
+}
+function compactArt(art) {
+  const plans = {
+    ansi: sharedCrop(art.frames, 'ansi', art.cols, art.rows),
+    color: sharedCrop(art.frames, 'color', art.colorCols, art.colorRows)
+  };
+  const slice = (text, area, stride = 1) => text.split('\n').slice(area.top, area.bottom + 1)
+    .map(row => row.slice(area.left * stride, (area.right + 1) * stride)).join('\n');
+  return {
+    ...art,
+    frames: art.frames.map((frame) => ({
+      ansi: slice(frame.ansi, plans.ansi),
+      color: slice(frame.color, plans.color),
+      rgb: slice(frame.rgb, plans.color, 2)
+    }))
+  };
+}
+const withWhale = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(compactArt(whale)));
 assert(withWhale !== withFonts, 'whale frame data marker missing');
 const extraArt = {};
 for (const subject of ['logo']) {
@@ -157,7 +202,7 @@ for (const subject of ['logo']) {
       }
     }
   }
-  extraArt[subject] = art;
+  extraArt[subject] = compactArt(art);
 }
 const withArt = withWhale.replace('/* __HERMES_EXTRA_ART_FRAMES__ */ null', () => JSON.stringify(extraArt));
 assert(withArt !== withWhale, 'extra art frame data marker missing');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.11.4
+// @version      0.11.5
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -31,9 +31,6 @@
   const WHALE_STYLES = { ansi: 'Whale · ANSI Block Art', color: 'Whale · Color', 'logo-ansi': 'DeepSeek Logo · ANSI Block Art', 'logo-color': 'DeepSeek Logo · Color' };
   const WHALE_DEFAULT = 'ansi';
   const WHALE_PERIOD_MS = 12000;
-  // Crop only shared empty rows, leaving one blank row at each edge.
-  const WHALE_MONO_CROP_ROWS = 3;
-  const WHALE_COLOR_CROP_ROWS = 4;
   // Color-block templates from the project-level chromatic-palettes.md.
   const CHROMATIC_PALETTE_KEY = 'hermesTui.chromaticPalette.v1';
   const CHROMATIC_DEFAULT_PALETTE = 'cmyk';
@@ -72,7 +69,7 @@
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.11.4';
+  const VERSION = '0.11.5';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -994,6 +991,7 @@
       .ht-chromatic-overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
       .ht-tabs, .ht-footer, .ht-chrome { position: relative; z-index: 3; }
       .chromatic-active, .chromatic-active * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; user-select: none !important; -webkit-user-select: none !important; }
+      .chromatic-active code { background: transparent !important; }
       .chromatic-active .ht-think > summary::before { -webkit-text-fill-color: var(--accent) !important; }
       .chromatic-active .ht-glyph { -webkit-text-fill-color: currentColor !important; }
       .chromatic-active .katex * { visibility: hidden !important; }
@@ -1007,6 +1005,7 @@
     let holdAll = false;
     let busy = false;
     let streamMode = false;
+    let replaying = false;
     let generationDone = false;
     let revealed = 0;
     let revealRunning = false;
@@ -1096,7 +1095,11 @@
     function rectangle(x, y, w, h, color, alpha, dpr) {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = color;
-      ctx.fillRect(x * dpr, y * dpr, Math.max(0, w * dpr), Math.max(0, h * dpr));
+      // Round shared edges, rather than widths, so touching cells meet on the
+      // same device pixel even when character positions are fractional.
+      const left = Math.round(x * dpr), top = Math.round(y * dpr);
+      const right = Math.round((x + w) * dpr), bottom = Math.round((y + h) * dpr);
+      ctx.fillRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
     }
     function drawGlyph(item, rect, dpr) {
       const text = item.text;
@@ -1109,7 +1112,9 @@
       }
       visibleOpacityCounts[opacity.index] = (visibleOpacityCounts[opacity.index] || 0) + 1;
       visibleOpacityTotal++;
-      if (item.square || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
+      if (item.fitWidth) {
+        rectangle(rect.left, rect.top, rect.width, gridSize, color, opacity.alpha, dpr);
+      } else if (item.square || WIDE_GLYPH_RE.test(text) || rect.width >= gridSize * .75) {
         const size = gridSize;
         rectangle(
           rect.left + (rect.width - size) / 2,
@@ -1143,31 +1148,30 @@
       const items = [];
       const base = el.textContent.slice(0, 160);
       if (!display) {
-        const x = rect.left + (rect.width - gridSize) / 2;
+        // Cover the full inline formula fragment with equal cells rather than
+        // leaving a large blank area around a single centered square.
+        const cols = Math.max(1, Math.ceil(rect.width / gridSize));
+        const cellWidth = rect.width / cols;
         const y = rect.top + (rect.height - gridSize) / 2;
-        items.push({
-          type: 'glyph',
-          text: `math:${formulaId}:${base}`,
-          rect: { left: x, top: y, right: x + gridSize, bottom: y + gridSize, width: gridSize, height: gridSize },
-          clip,
-          gridSize,
-          square: true,
-          formulaId,
-          sortTop: y,
-          sortLeft: x,
-          bottom: y + gridSize,
-          seq
-        });
+        for (let col = 0; col < cols; col++) {
+          const x = rect.left + col * cellWidth;
+          items.push({
+            type: 'glyph', text: `math:${formulaId}:${base}:${col}`,
+            rect: { left: x, top: y, right: x + cellWidth, bottom: y + gridSize, width: cellWidth, height: gridSize },
+            clip, gridSize, fitWidth: true, inlineRow: true, formulaId,
+            sortTop: y, sortLeft: x, bottom: y + gridSize, seq: seq + col
+          });
+        }
         return items;
       }
-      const gap = 2;
-      const step = gridSize + gap;
-      const cols = Math.max(1, Math.floor((rect.width + gap) / step));
-      const rows = Math.max(1, Math.floor((rect.height + gap) / step));
-      const totalW = cols * gridSize + (cols - 1) * gap;
-      const totalH = rows * gridSize + (rows - 1) * gap;
+      const step = gridSize;
+      const cols = Math.max(1, Math.floor(rect.width / step));
+      const rows = Math.max(1, Math.floor(rect.height / step));
+      const totalW = cols * gridSize;
+      const totalH = rows * gridSize;
       const startX = rect.left + (rect.width - totalW) / 2;
       const startY = rect.top + (rect.height - totalH) / 2;
+      const formulaBounds = { left: startX, top: startY, right: startX + totalW, bottom: startY + totalH, width: totalW, height: totalH };
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < cols; col++) {
           const x = startX + col * step;
@@ -1180,6 +1184,7 @@
             gridSize,
             square: true,
             formulaId,
+            formulaBounds,
             sortTop: y,
             sortLeft: x,
             bottom: y + gridSize,
@@ -1239,12 +1244,26 @@
       for (const item of items) {
         const rect = shiftRect(item.rect, dx, dy);
         const clip = shiftRect(item.clip, dx, dy);
-        const visible = intersectRect(intersectRect(rect, clip), viewport);
+        const outerClip = intersectRect(clip, viewport);
+        const visible = intersectRect(rect, outerClip);
         if (!rectHasArea(visible)) continue;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(visible.left * dpr, visible.top * dpr, (visible.right - visible.left) * dpr, (visible.bottom - visible.top) * dpr);
+        // Clip against the viewport and ancestor containers only. Clipping
+        // every individual fractional cell creates antialiased hairlines.
+        const left = Math.round(outerClip.left * dpr), top = Math.round(outerClip.top * dpr);
+        const right = Math.round(outerClip.right * dpr), bottom = Math.round(outerClip.bottom * dpr);
+        ctx.rect(left, top, right - left, bottom - top);
         ctx.clip();
+        if (item.formulaBounds) {
+          // Round the outer grid only; the individual cells stay square.
+          const bounds = shiftRect(item.formulaBounds, dx, dy);
+          const x = Math.round(bounds.left * dpr), y = Math.round(bounds.top * dpr);
+          const width = Math.round(bounds.right * dpr) - x, height = Math.round(bounds.bottom * dpr) - y;
+          ctx.beginPath();
+          ctx.roundRect(x, y, width, height, Math.min(2 * dpr, width / 2, height / 2));
+          ctx.clip();
+        }
         drawGlyph(item, rect, dpr);
         ctx.restore();
         if (item.formulaId !== undefined && !formulaIds.has(item.formulaId)) {
@@ -1269,6 +1288,7 @@
           rect: marker.rect,
           clip: marker.clip,
           gridSize: marker.gridSize,
+          inlineRow: true,
           sortTop: marker.rect.top,
           sortLeft: marker.rect.left,
           bottom: marker.rect.bottom,
@@ -1300,6 +1320,7 @@
               rect,
               clip,
               gridSize,
+              inlineRow: true,
               sortTop: rect.top,
               sortLeft: rect.left,
               bottom: rect.bottom,
@@ -1314,12 +1335,44 @@
         if (el.parentElement && el.parentElement.closest('.katex')) continue;
         const clip = localBounds(el, target);
         if (!clip) continue;
-        const rect = katexRect(el);
-        if (rect.width <= 0 || rect.height <= 0) continue;
         const display = !!(el.closest && el.closest('.katex-display'));
-        const formula = formulaItems(el, rect, clip, targetFontSize, display, formulaId++, seq);
-        items.push(...formula);
-        seq += formula.length;
+        const rects = display ? [katexRect(el)] : Array.from(el.getClientRects());
+        for (const rect of rects) {
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const formula = formulaItems(el, rect, clip, targetFontSize, display, formulaId, seq);
+          items.push(...formula);
+          seq += formula.length;
+        }
+        formulaId++;
+      }
+
+      // Inline code, emphasis and KaTeX can report different vertical font
+      // boxes on one line. Align their blocks to the median center of ordinary
+      // text on that visual row, while retaining the DOM's line breaks.
+      const inline = items.filter(item => item.inlineRow).sort((a, b) =>
+        (a.rect.top + a.rect.height / 2) - (b.rect.top + b.rect.height / 2));
+      const lines = [];
+      for (const item of inline) {
+        const center = item.rect.top + item.rect.height / 2;
+        let line = lines[lines.length - 1];
+        if (!line || Math.abs(center - line.reference) > Math.min(item.gridSize, line.size) * .45) {
+          line = { reference: center, size: item.gridSize, items: [] };
+          lines.push(line);
+        }
+        line.items.push(item);
+      }
+      for (const line of lines) {
+        const ordinary = line.items.filter(item => item.formulaId === undefined);
+        const centers = (ordinary.length ? ordinary : line.items)
+          .map(item => item.rect.top + item.rect.height / 2).sort((a, b) => a - b);
+        const center = centers[Math.floor(centers.length / 2)];
+        for (const item of line.items) {
+          const top = center - item.gridSize / 2;
+          item.rect = { left: item.rect.left, right: item.rect.right, width: item.rect.width,
+            top, bottom: top + item.gridSize, height: item.gridSize };
+          item.sortTop = top;
+          item.bottom = top + item.gridSize;
+        }
       }
 
       // Give every generated block its own style sequence. Seeding by the
@@ -1380,6 +1433,7 @@
       setCanvasVisible(false);
     }
     function startStreamSession() {
+      replaying = false;
       streamMode = true;
       generationDone = false;
       revealed = 0;
@@ -1389,6 +1443,7 @@
       cacheDirty = true;
     }
     function finishStream() {
+      replaying = false;
       streamMode = false;
       generationDone = false;
       revealed = 0;
@@ -1398,6 +1453,21 @@
       clearVisuals();
       cacheDirty = true;
       if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+    }
+    function startReplay() {
+      if (!enabled || busy || holdAll || !currentStreamTarget()) return false;
+      startStreamSession();
+      replaying = true;
+      generationDone = true;
+      state.follow = true;
+      if (state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
+      schedule();
+      return true;
+    }
+    function stopReplay() {
+      if (!replaying) return false;
+      finishStream();
+      return true;
     }
     function currentStreamTarget() {
       const last = state.messages[state.messages.length - 1];
@@ -1621,6 +1691,7 @@
           cancelAnimationFrame(raf);
           raf = 0;
           streamMode = false;
+          replaying = false;
           generationDone = false;
           revealed = 0;
           revealRunning = false;
@@ -1636,9 +1707,15 @@
       setBusy,
       setHoldAll(value) {
         holdAll = !!value;
+        if (holdAll && replaying) {
+          replaying = false;
+          finishStream();
+        }
         cacheDirty = true;
         schedule();
       },
+      startReplay,
+      stopReplay,
       setRevealRate(value) {
         const rate = Number(value);
         if (!(rate > 0)) return;
@@ -1652,6 +1729,7 @@
       get renderConfig() { return renderConfigSnapshot(); },
       get opacityHistogram() { return histogramSnapshot(); },
       get streaming() { return streamMode; },
+      get replaying() { return replaying; },
       get holdAll() { return holdAll; },
       get revealed() { return Math.floor(revealed); },
       get total() { return cache ? cache.total : 0; },
@@ -1718,12 +1796,12 @@
     .ht-tagline { color: var(--muted); margin: 0.25em 0 0; white-space: pre-wrap; }
     .ht-compact { display: none; font-weight: 700; color: var(--primary); margin-bottom: 0.4em; }
     .ht-compact span { color: var(--muted); font-weight: 400; }
-    .ht-panel { --whale-scale: 1; border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, 34ch) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
+    .ht-panel { --whale-scale: 1; border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, calc(18.5em * var(--whale-scale))) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
     .ht-hero { min-width: 0; }
     .ht-whale-frame { height: calc(18.72em * var(--whale-scale, 1)); display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .ht-whale-art { flex: none; margin: 0; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
+    .ht-whale-art { flex: none; margin: 0; padding: 1em; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
     .ht-whale-art[data-style="color"], .ht-whale-art[data-style$="-color"] { font-size: calc(0.5505882353em * var(--whale-scale, 1)); }
-    .ht-hero-model { margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ht-hero-model { width: max-content; max-width: calc(100% + 2ch); margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-hero-model .muted, .ht-muted { color: var(--muted); }
     .ht-hero-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-session { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1853,7 +1931,7 @@
     .ht-return { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: none; align-items: center; gap: 0.8ch; padding: 6px 10px; background: var(--bg, #000000); color: #4D6BFE; border: 1px solid #293FA6; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "NSimSun", "PingFang SC", monospace; font-size: 12px; cursor: pointer; pointer-events: auto; }
     .ht-return.show { display: inline-flex; }
     @media (max-width: 920px) {
-      .ht-panel { grid-template-columns: auto minmax(0, 1fr); column-gap: 1ch; --whale-scale: 0.7; }
+      .ht-panel { column-gap: 1ch; --whale-scale: 0.7; }
       .ht-hero-model, .ht-hero-path, .ht-session { display: none; }
       .ht-code pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
     }
@@ -1935,7 +2013,7 @@
             <div class="ht-panel" id="ht-panel">
               <div class="ht-hero">
                 <div class="ht-whale-frame"><pre id="ht-whale-art" class="ht-whale-art" aria-label="Rotating whale character art"></pre></div>
-                <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> · chat.deepseek.com</span></div>
+                <div class="ht-hero-model"><span id="ht-model-name">DeepSeek</span><span class="muted"> ·chat.deepseek.com</span></div>
                 <div class="ht-hero-path"><span id="ht-cwd">~/chat.deepseek.com/new</span></div>
                 <div class="ht-session"><span>Chat: </span><span id="ht-session-id">new</span></div>
               </div>
@@ -2134,6 +2212,24 @@
     const hold = !!enabled;
     if (hold && !state.blocks) setBlocks(true);
     if (state.chromaticLayer) state.chromaticLayer.setHoldAll(hold);
+  }
+
+  function toggleBlockPlayback() {
+    const layer = state.chromaticLayer;
+    if (!layer) return;
+    if (layer.replaying) {
+      layer.stopReplay();
+      return;
+    }
+    if (state.busy) {
+      addLocal('block playback unavailable while a response is streaming', 'warn');
+      return;
+    }
+    if (layer.holdAll) layer.setHoldAll(false);
+    if (!state.blocks) setBlocks(true);
+    if (!layer.startReplay()) {
+      addLocal('no completed assistant answer to replay', 'warn');
+    }
   }
 
   function setBlockRate(rate) {
@@ -2608,13 +2704,11 @@
     state.whaleEl.dataset.frame = String(index);
     state.whaleEl.setAttribute('aria-label', variant ? 'Rotating DeepSeek logo character art' : 'Rotating whale character art');
     if (style !== 'color') {
-      const rows = frame[style].split('\n').slice(WHALE_MONO_CROP_ROWS, -WHALE_MONO_CROP_ROWS);
-      const text = rows.join('\n');
-      state.whaleEl.textContent = text;
+      state.whaleEl.textContent = frame[style];
       return;
     }
-    const glyphRows = frame.color.split('\n').slice(WHALE_COLOR_CROP_ROWS, -WHALE_COLOR_CROP_ROWS);
-    const colorRows = frame.rgb.split('\n').slice(WHALE_COLOR_CROP_ROWS, -WHALE_COLOR_CROP_ROWS);
+    const glyphRows = frame.color.split('\n');
+    const colorRows = frame.rgb.split('\n');
     let html = '';
     for (let y = 0; y < glyphRows.length; y++) {
       let previous = '', run = '';
@@ -2810,7 +2904,8 @@ ${COMMAND_GROUPS.map((group) => {
     { command: '/search', group: 'Response', meta: 'Toggle DeepSeek Web Search', run: toggleSearch },
     { command: '/stop', group: 'Response', meta: 'Stop the current response', run: stopGeneration },
     { command: '/blocks', group: 'Color blocks', meta: 'Toggle blocks during response streaming', run: () => setBlocks(!state.blocks) },
-    { command: '/blocks-all', group: 'Color blocks', meta: 'Toggle blocks over the whole transcript (demo)', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
+    { command: '/blocks-all', group: 'Color blocks', meta: 'Debug: replace text with blocks that stay on', run: () => setBlockHold(!state.chromaticLayer?.holdAll) },
+    { command: '/blocks-play', group: 'Color blocks', meta: 'Debug: scroll-play the block flow animation', run: toggleBlockPlayback },
     { command: '/blocks-stats', group: 'Color blocks', meta: 'Debug: opacity level histogram', run: showChromaticStats },
     { command: '/blocks-palette', group: 'Color blocks', meta: 'Choose the color-block palette', run: openChromaticPalettePicker },
     ...CHROMATIC_PALETTES.map((entry) => ({

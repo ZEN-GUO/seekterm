@@ -364,8 +364,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.ok(fills.some(([, , w, h]) => w > 5 && w < 8 && Math.abs(h - 12) <= 0.05), 'narrow glyphs should be letter-width bars');
     const squareFills = fills.filter(([, , w, h]) => Math.abs(w - 12) <= 0.05 && Math.abs(h - 12) <= 0.05);
     assert.ok(
-      squareFills.some(([x, y]) => squareFills.some(([x2, y2]) => Math.abs(y - y2) <= 0.05 && Math.abs(x2 - x - 14) <= 0.05)),
-      'display math should use 12px blocks separated by a 2px gap'
+      squareFills.some(([x, y]) => squareFills.some(([x2, y2]) => Math.abs(y - y2) <= 0.05 && Math.abs(x2 - x - 12) <= 0.05)),
+      'display math should use adjacent 12px blocks'
     );
     assert.ok(inlineFormula, 'an inline formula should be visible for the block geometry check');
     const seenFills = new Set();
@@ -379,11 +379,17 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       const cx = x + w / 2, cy = y + h / 2;
       return cx >= inlineFormula[0] && cx <= inlineFormula[2] && cy >= inlineFormula[1] && cy <= inlineFormula[3];
     });
-    assert.equal(inlineFills.length, 1, 'inline KaTeX should be one block');
-    assert.ok(
-      Math.abs(inlineFills[0][2] - 12) <= 0.05 && Math.abs(inlineFills[0][3] - 12) <= 0.05,
-      'the inline formula block should match the Hanzi block size'
-    );
+    assert.ok(inlineFills.length >= 2, 'inline KaTeX should cover its width with a row of blocks');
+    inlineFills.sort((a, b) => a[0] - b[0]);
+    assert.ok(inlineFills.every(([, y, w, h]) => Math.abs(y - inlineFills[0][1]) <= 1 && w > 0 && w <= 12 && h === 12),
+      'inline formula blocks should have a common baseline and line height');
+    assert.ok(Math.abs(inlineFills[0][0] - inlineFormula[0]) <= 1 &&
+      Math.abs(inlineFills.at(-1)[0] + inlineFills.at(-1)[2] - inlineFormula[2]) <= 1,
+      'inline formula blocks should cover the whole formula width');
+    for (let i = 1; i < inlineFills.length; i++) {
+      assert.ok(Math.abs(inlineFills[i][0] - inlineFills[i - 1][0] - inlineFills[i - 1][2]) <= .05,
+        'inline formula blocks should meet without gaps');
+    }
 
     const alphaValues = [...new Set(fills.map(([, , , , alpha]) => Number(alpha).toFixed(4)))]
       .map(Number)
@@ -522,6 +528,55 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     });
 
     await page.evaluate(() => window.__hermesTui.setBlockRate(320));
+    await page.locator('#ht-input').fill('/blocks-play');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return layer.replaying === true && layer.streaming === true && layer.revealed > 0 && layer.revealed < layer.total;
+    }, { timeout: 8000 });
+    const replay = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const messages = root.querySelector('#ht-messages');
+      const bodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
+      const live = bodies[bodies.length - 1];
+      const canvas = root.querySelector('.ht-chromatic-overlay');
+      return {
+        busy: window.__hermesTui.state.busy,
+        replaying: window.__hermesTui.state.chromaticLayer.replaying,
+        streaming: window.__hermesTui.state.chromaticLayer.streaming,
+        holdAll: window.__hermesTui.state.chromaticLayer.holdAll,
+        total: window.__hermesTui.state.chromaticLayer.total,
+        revealed: window.__hermesTui.state.chromaticLayer.revealed,
+        rootActive: messages.classList.contains('chromatic-active'),
+        liveActive: live.classList.contains('chromatic-active'),
+        liveClipped: live.classList.contains('chromatic-clipped'),
+        canvas: getComputedStyle(canvas).display,
+        liveFill: getComputedStyle(live).webkitTextFillColor
+      };
+    });
+    assert.equal(replay.busy, false, 'debug replay should not pretend a response is generating');
+    assert.equal(replay.replaying, true);
+    assert.equal(replay.streaming, true);
+    assert.equal(replay.holdAll, false);
+    assert.ok(replay.revealed > 0 && replay.revealed < replay.total, 'debug replay should reveal the block queue');
+    assert.equal(replay.rootActive, false, 'debug replay should leave completed history as text');
+    assert.equal(replay.liveActive, true);
+    assert.equal(replay.liveClipped, true);
+    assert.equal(replay.canvas, 'block');
+    assert.equal(replay.liveFill, 'rgba(0, 0, 0, 0)');
+    await page.waitForFunction(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const layer = window.__hermesTui.state.chromaticLayer;
+      const live = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')].pop();
+      return layer.replaying === false &&
+        layer.streaming === false &&
+        !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
+        !live.classList.contains('chromatic-active') &&
+        !live.classList.contains('chromatic-clipped') &&
+        live.style.maxHeight === '' &&
+        getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
+    }, { timeout: 15000 });
+
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(true));
     await page.waitForFunction(() => window.__hermesTui.state.busy && window.__hermesTui.state.chromaticLayer.streaming);
     await page.waitForFunction(() => {
@@ -805,6 +860,241 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
   }
 });
 
+test('mixed prose, inline code and KaTeX share aligned seamless rows', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    for (const scale of [1, 1.25, 2]) {
+      const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: scale });
+      await page.addInitScript(() => {
+        const original = CanvasRenderingContext2D.prototype.fillRect;
+        CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+          if (window.__recordChromatic) (window.__chromaticRects ||= []).push([x, y, width, height]);
+          return original.apply(this, arguments);
+        };
+      });
+      await page.goto(`${baseUrl}/deepseek/preview.html`);
+      await page.waitForFunction(() => window.__hermesTui?.state?.built);
+      await page.evaluate(() => {
+        window.__hermesTui.setChromaticPalette('phosphor');
+        window.__hermesTui.setChromaticRenderConfig({ opacityLevels: [1], opacityWeights: [1], visualEntropy: 0 });
+        window.__hermesTui.setBlockHold(true);
+      });
+      await page.waitForFunction(() => window.__hermesTui.state.chromaticLayer?.holdAll);
+      const sample = await page.evaluate(async () => {
+        const root = document.getElementById('hermes-tui-host').shadowRoot;
+        const paragraph = [...root.querySelectorAll('.ht-body p')].find(el => el.textContent.includes('preserve reading order'));
+        paragraph.scrollIntoView({ block: 'center' });
+        window.__chromaticRects = [];
+        window.__recordChromatic = true;
+        window.__hermesTui.state.chromaticLayer.refresh();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        window.__recordChromatic = false;
+        const dpr = devicePixelRatio, box = paragraph.getBoundingClientRect();
+        const candidates = window.__chromaticRects.filter(([x, y]) => y / dpr > box.top - 4 &&
+          y / dpr < box.bottom + 4 && x / dpr >= box.left - 1 && x / dpr < box.right + 1);
+        const fills = Array.from(new Map(candidates.map(rect => [rect.join(','), rect])).values());
+        const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) if (node.nodeValue.includes('preserve reading order')) break;
+        const start = node.nodeValue.indexOf('preserve');
+        const range = document.createRange();
+        range.setStart(node, start); range.setEnd(node, start + 'preserve'.length);
+        const word = range.getBoundingClientRect();
+        const line = fills.find(([x, y]) => x / dpr >= word.left - 1 && x / dpr < word.right &&
+          y / dpr >= word.top - 2 && y / dpr < word.bottom);
+        const canvas = root.querySelector('.ht-chromatic-overlay');
+        const pixels = (left, right, y) => {
+          const x = Math.round(left * dpr), end = Math.round(right * dpr);
+          const data = canvas.getContext('2d').getImageData(x, y, end - x, 1).data;
+          return Array.from({ length: end - x }, (_, index) => data[index * 4 + 3]);
+        };
+        const formulas = [...paragraph.querySelectorAll('.katex')].flatMap(el => [...el.getClientRects()].map(rect => {
+          const cells = fills.filter(([x, y, width, height]) => x / dpr >= rect.left - 1 / dpr &&
+            (x + width) / dpr <= rect.right + 1 / dpr && (y + height / 2) / dpr >= rect.top - 2 &&
+            (y + height / 2) / dpr <= rect.bottom + 2).sort((a, b) => a[0] - b[0]);
+          return { left: rect.left, right: rect.right, cells,
+            alpha: cells.length ? pixels(rect.left, rect.right, cells[0][1] + Math.floor(cells[0][3] / 2)) : [] };
+        }));
+        return { dpr, fills, formulas, wordAlpha: pixels(word.left, word.right, line[1] + Math.floor(line[3] / 2)),
+          inlineCodeBackground: getComputedStyle(paragraph.querySelector('code')).backgroundColor,
+          text: paragraph.textContent };
+      });
+      assert.equal(sample.dpr, scale);
+      assert.equal(new Set(sample.fills.map(rect => rect[1])).size, 2, `DPR ${scale}: mixed paragraph blocks should form exactly two aligned rows`);
+      assert.ok(sample.fills.every(rect => rect.every(Number.isInteger)), `DPR ${scale}: cell edges should land on device pixels`);
+      for (let i = 1; i < sample.fills.length; i++) {
+        const before = sample.fills[i - 1], current = sample.fills[i];
+        assert.ok(current[1] > before[1] || (current[1] === before[1] && current[0] >= before[0]),
+          `DPR ${scale}: blocks should be revealed in visual reading order`);
+      }
+      assert.ok(sample.wordAlpha.length > 0 && sample.wordAlpha.every(alpha => alpha === 255),
+        `DPR ${scale}: adjacent same-color letters should have no transparent seams`);
+      assert.equal(sample.inlineCodeBackground, 'rgba(0, 0, 0, 0)', 'inline-code background should not outline active blocks');
+      assert.equal(sample.formulas.length, 2);
+      for (const formula of sample.formulas) {
+        assert.ok(formula.cells.length >= 2, 'inline formulas should cover their width with multiple blocks');
+        assert.ok(formula.alpha.length > 0 && formula.alpha.every(alpha => alpha === 255),
+          `DPR ${scale}: inline formula should have no holes or seams`);
+        for (let i = 1; i < formula.cells.length; i++) {
+          assert.equal(formula.cells[i][0], formula.cells[i - 1][0] + formula.cells[i - 1][2],
+            'neighboring formula blocks should share an edge');
+          assert.equal(formula.cells[i][1], formula.cells[0][1], 'formula blocks should share a baseline');
+        }
+      }
+      const display = await page.evaluate(async () => {
+        const root = document.getElementById('hermes-tui-host').shadowRoot;
+        const math = [...root.querySelectorAll('.ht-math-display .katex')].at(-1);
+        math.scrollIntoView({ block: 'center' });
+        window.__chromaticRects = [];
+        window.__recordChromatic = true;
+        window.__hermesTui.state.chromaticLayer.refresh();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        window.__recordChromatic = false;
+        const dpr = devicePixelRatio;
+        const pieces = [...math.querySelector('.katex-html').children].map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height);
+        const left = Math.min(...pieces.map(rect => rect.left)), right = Math.max(...pieces.map(rect => rect.right));
+        const top = Math.min(...pieces.map(rect => rect.top)), bottom = Math.max(...pieces.map(rect => rect.bottom));
+        const cells = Array.from(new Map(window.__chromaticRects.map(rect => [rect.join(','), rect])).values())
+          .filter(([x, y, w, h]) => x / dpr >= left - 1 / dpr && (x + w) / dpr <= right + 1 / dpr &&
+            y / dpr >= top - 1 / dpr && (y + h) / dpr <= bottom + 1 / dpr);
+        if (!cells.length) return { cells, alpha: [] };
+        const x = Math.min(...cells.map(cell => cell[0])), y = Math.min(...cells.map(cell => cell[1]));
+        const endX = Math.max(...cells.map(cell => cell[0] + cell[2])), endY = Math.max(...cells.map(cell => cell[1] + cell[3]));
+        const pixels = root.querySelector('.ht-chromatic-overlay').getContext('2d').getImageData(x, y, endX - x, endY - y).data;
+        return { cells, x, y, width: endX - x, height: endY - y,
+          alpha: Array.from({ length: pixels.length / 4 }, (_, index) => pixels[index * 4 + 3]) };
+      });
+      assert.ok(new Set(display.cells.map(cell => cell[0])).size > 1 &&
+        new Set(display.cells.map(cell => cell[1])).size > 1, 'display math fixture should produce a multi-row grid');
+      const row = display.cells.filter(cell => cell[1] === display.y).sort((a, b) => a[0] - b[0]);
+      const column = display.cells.filter(cell => cell[0] === display.x).sort((a, b) => a[1] - b[1]);
+      assert.equal(row[1][0], row[0][0] + row[0][2], `DPR ${scale}: display blocks should meet horizontally`);
+      assert.equal(column[1][1], column[0][1] + column[0][3], `DPR ${scale}: display blocks should meet vertically`);
+      const alphaAt = (x, y) => display.alpha[y * display.width + x];
+      const inset = Math.ceil(2 * scale);
+      for (let y = inset; y < display.height - inset; y++) {
+        for (let x = inset; x < display.width - inset; x++) {
+          assert.equal(alphaAt(x, y), 255, `DPR ${scale}: display grid interior should have no seams`);
+        }
+      }
+      for (const [x, y] of [[0, 0], [display.width - 1, 0], [0, display.height - 1], [display.width - 1, display.height - 1]]) {
+        assert.ok(alphaAt(x, y) < 255, `DPR ${scale}: the outer grid corner should be rounded`);
+      }
+      assert.equal(alphaAt(row[1][0] - display.x, 0), 255,
+        `DPR ${scale}: individual block corners should remain square`);
+      await page.evaluate(() => window.__hermesTui.setBlockHold(false));
+      await page.waitForFunction(() => !document.getElementById('hermes-tui-host').shadowRoot.querySelector('#ht-messages').classList.contains('chromatic-active'));
+      const restored = await page.evaluate(() => {
+        const root = document.getElementById('hermes-tui-host').shadowRoot;
+        const paragraph = [...root.querySelectorAll('.ht-body p')].find(el => el.textContent.includes('preserve reading order'));
+        return { text: paragraph.textContent, background: getComputedStyle(paragraph.querySelector('code')).backgroundColor };
+      });
+      assert.equal(restored.text, sample.text, 'block rendering must not alter the underlying text');
+      assert.equal(restored.background, 'rgb(9, 12, 22)', 'inline-code background should return with the text');
+      if (scale === 2) {
+        await page.evaluate(() => {
+          window.__hermesTui.setBlockRate(2000);
+          window.__HERMES_TUI_PREVIEW__.forceBusy(true);
+        });
+        await page.waitForFunction(() => {
+          const layer = window.__hermesTui.state.chromaticLayer;
+          return window.__hermesTui.state.busy && layer.streaming && layer.total > 0 && layer.revealed >= layer.total;
+        }, null, { timeout: 15000 });
+        const streamingRows = await page.evaluate(async () => {
+          const root = document.getElementById('hermes-tui-host').shadowRoot;
+          const paragraph = [...root.querySelectorAll('.ht-body p')].find(el => el.textContent.includes('preserve reading order'));
+          window.__hermesTui.state.follow = false;
+          paragraph.scrollIntoView({ block: 'center' });
+          window.__chromaticRects = [];
+          window.__recordChromatic = true;
+          window.__hermesTui.state.chromaticLayer.refresh();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          window.__recordChromatic = false;
+          const rect = paragraph.getBoundingClientRect(), dpr = devicePixelRatio;
+          return [...new Set(window.__chromaticRects.filter(([x, y]) => y / dpr > rect.top - 4 &&
+            y / dpr < rect.bottom + 4 && x / dpr >= rect.left - 1 && x / dpr < rect.right + 1).map(cell => cell[1]))];
+        });
+        assert.equal(streamingRows.length, 2, 'the live answer should use the same aligned rows as the full preview');
+        await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('a wrapped inline KaTeX formula covers each visual fragment', { timeout: 30_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 }, deviceScaleFactor: 2 });
+    await page.addInitScript(() => {
+      const original = CanvasRenderingContext2D.prototype.fillRect;
+      CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+        if (window.__recordWrapped) (window.__wrappedRects ||= []).push([x, y, width, height]);
+        return original.apply(this, arguments);
+      };
+    });
+    await page.goto(`${baseUrl}/deepseek/preview.html`);
+    await page.waitForFunction(() => window.__hermesTui?.state?.built);
+    await page.evaluate(() => {
+      const native = document.querySelector('.ds-assistant-message-main-content');
+      const paragraph = document.createElement('p');
+      paragraph.append('Wrapped inline formula fixture: ');
+      const math = document.createElement('span');
+      math.className = 'katex';
+      const mathml = document.createElement('span');
+      mathml.className = 'katex-mathml';
+      const annotation = document.createElement('annotation');
+      annotation.setAttribute('encoding', 'application/x-tex');
+      annotation.textContent = 'a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t';
+      mathml.append(annotation);
+      math.append(mathml);
+      paragraph.append(math, ' end marker.');
+      native.append(paragraph);
+      window.__hermesTui.refresh(true);
+      window.__hermesTui.setChromaticPalette('phosphor');
+      window.__hermesTui.setChromaticRenderConfig({ opacityLevels: [1], opacityWeights: [1], visualEntropy: 0 });
+      window.__hermesTui.setBlockHold(true);
+    });
+    const fragments = await page.evaluate(async () => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const paragraph = [...root.querySelectorAll('.ht-body p')].find(el => el.textContent.includes('Wrapped inline formula fixture'));
+      paragraph.scrollIntoView({ block: 'center' });
+      window.__wrappedRects = [];
+      window.__recordWrapped = true;
+      window.__hermesTui.state.chromaticLayer.refresh();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      window.__recordWrapped = false;
+      const dpr = devicePixelRatio;
+      const canvas = root.querySelector('.ht-chromatic-overlay');
+      const fills = Array.from(new Map(window.__wrappedRects.map(rect => [rect.join(','), rect])).values());
+      return [...paragraph.querySelector('.katex').getClientRects()].filter(rect => rect.width > 0).map(rect => {
+        const cells = fills.filter(([x, y, width, height]) => x / dpr >= rect.left - 1 / dpr &&
+          (x + width) / dpr <= rect.right + 1 / dpr && (y + height / 2) / dpr >= rect.top - 2 &&
+          (y + height / 2) / dpr <= rect.bottom + 2).sort((a, b) => a[0] - b[0]);
+        const start = Math.round(rect.left * dpr), end = Math.round(rect.right * dpr);
+        const y = cells.length ? cells[0][1] + Math.floor(cells[0][3] / 2) : 0;
+        const data = canvas.getContext('2d').getImageData(start, y, end - start, 1).data;
+        return { cells, alpha: Array.from({ length: end - start }, (_, index) => data[index * 4 + 3]) };
+      });
+    });
+    assert.ok(fragments.length >= 2, 'fixture should wrap the same inline formula across lines');
+    for (const fragment of fragments) {
+      assert.ok(fragment.cells.length && fragment.alpha.length, 'each visible formula fragment should have blocks');
+      assert.ok(fragment.alpha.every(alpha => alpha === 255), 'each formula fragment should be covered without seams');
+      assert.ok(fragment.cells.every(cell => cell[1] === fragment.cells[0][1]), 'each fragment should align to one row');
+    }
+    assert.ok(fragments[1].cells[0][1] > fragments[0].cells[0][1], 'wrapped fragments should remain in reading order');
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('whale animation assets have complete, unclipped frames', async () => {
   const data = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets/whale/frames.json'), 'utf8'));
   assert.equal(data.frames.length, 72);
@@ -820,6 +1110,109 @@ test('whale animation assets have complete, unclipped frames', async () => {
       const emptyRows = style === 'color' ? 5 : 4;
       assert.ok([...rows.slice(0, emptyRows), ...rows.slice(-emptyRows)].every(row => !row.trim()), `${style}: display crop or padding contains artwork`);
     }
+  }
+});
+
+test('embedded art uses one shared edge crop per style and retains the rotation center', async () => {
+  const script = await readFile(path.join(ROOT, 'deepseek/hermes-tui.user.js'), 'utf8');
+  const payload = name => {
+    const prefix = `  const ${name} = `;
+    const line = script.split('\n').find(item => item.startsWith(prefix));
+    assert.ok(line?.endsWith(';'), `${name} payload missing`);
+    return JSON.parse(line.slice(prefix.length, -1));
+  };
+  const embedded = { whale: payload('WHALE_FRAMES'), logo: payload('EXTRA_ART_FRAMES').logo };
+  for (const [name, file] of [['whale', 'whale/frames.json'], ['logo', 'art/logo-frames.json']]) {
+    const original = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets', file), 'utf8'));
+    assert.equal(embedded[name].frames.length, original.frames.length);
+    for (const style of ['ansi', 'color']) {
+      const cols = style === 'color' ? original.colorCols : original.cols;
+      const rows = style === 'color' ? original.colorRows : original.rows;
+      let left = cols, right = -1, top = rows, bottom = -1;
+      for (const frame of original.frames) {
+        frame[style].split('\n').forEach((row, y) => {
+          for (let x = 0; x < row.length; x++) {
+            if (row[x] === ' ') continue;
+            left = Math.min(left, x); right = Math.max(right, x);
+            top = Math.min(top, y); bottom = Math.max(bottom, y);
+          }
+        });
+      }
+      const trimX = Math.min(left, cols - 1 - right);
+      const trimY = Math.min(top, rows - 1 - bottom);
+      const area = { left: trimX, right: cols - 1 - trimX, top: trimY, bottom: rows - 1 - trimY };
+      assert.equal(area.left, cols - 1 - area.right, `${name} ${style}: crop must stay centered horizontally`);
+      assert.equal(area.top, rows - 1 - area.bottom, `${name} ${style}: crop must stay centered vertically`);
+      for (let index = 0; index < original.frames.length; index++) {
+        const src = original.frames[index], packed = embedded[name].frames[index];
+        const slice = (text, stride) => text.split('\n').slice(area.top, area.bottom + 1)
+          .map(row => row.slice(area.left * stride, (area.right + 1) * stride)).join('\n');
+        assert.equal(packed[style], slice(src[style], 1), `${name} ${style} frame ${index}: shared crop changed`);
+        if (style === 'color') assert.equal(packed.rgb, slice(src.rgb, 2), `${name} frame ${index}: colors do not match glyphs`);
+      }
+    }
+  }
+});
+
+test('art stays centered with equal padding while changing styles and angles', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    for (const width of [1440, 390, 320]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+      await page.goto(`${baseUrl}/deepseek/preview.html`);
+      await page.waitForFunction(() => window.__hermesTui?.state?.built);
+      await page.evaluate(() => document.fonts.ready);
+      const samples = await page.evaluate(() => {
+        const state = window.__hermesTui.state;
+        const root = document.getElementById('hermes-tui-host').shadowRoot;
+        const input = root.querySelector('#ht-input');
+        const pre = root.querySelector('#ht-whale-art');
+        const results = [];
+        for (const command of ['/art-whale-ansi', '/art-whale-color', '/art-logo-ansi', '/art-logo-color']) {
+          for (const angle of [0, 1, 9, 18, 27, 36, 45, 54, 63, 71]) {
+            state.whaleFrame = angle;
+            state.suggestions = [];
+            input.value = command;
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            const frame = pre.parentElement.getBoundingClientRect();
+            const picture = pre.getBoundingClientRect();
+            const label = pre.closest('.ht-hero').querySelector('.ht-hero-model').getBoundingClientRect();
+            const css = getComputedStyle(pre);
+            results.push({ command, angle, actual: Number(pre.dataset.frame),
+              preWidth: picture.width, preHeight: picture.height,
+              centerX: (picture.left + picture.right - frame.left - frame.right) / 2,
+              centerY: (picture.top + picture.bottom - frame.top - frame.bottom) / 2,
+              frameX: (frame.left + frame.right) / 2, frameY: (frame.top + frame.bottom) / 2,
+              labelTop: label.top, left: picture.left - frame.left, right: frame.right - picture.right,
+              top: picture.top - frame.top, bottom: frame.bottom - picture.bottom,
+              line: parseFloat(css.lineHeight), padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].map(parseFloat) });
+          }
+        }
+        return results;
+      });
+      const first = samples[0];
+      const firstByCommand = new Map();
+      for (const sample of samples) {
+        const label = `${width}px ${sample.command} frame ${sample.angle}`;
+        const anchor = firstByCommand.get(sample.command);
+        if (!anchor) firstByCommand.set(sample.command, sample);
+        assert.equal(sample.actual, sample.angle, `${label}: wrong frame`);
+        assert.ok(Math.abs(sample.centerX) < .5 && Math.abs(sample.centerY) < .5, `${label}: not centered`);
+        assert.ok(Math.abs(sample.frameX - first.frameX) < .5 && Math.abs(sample.frameY - first.frameY) < .5, `${label}: shared center moved`);
+        if (anchor) {
+          assert.ok(Math.abs(sample.preWidth - anchor.preWidth) < .5, `${label}: frame width changed during rotation`);
+          assert.ok(Math.abs(sample.preHeight - anchor.preHeight) < .5, `${label}: frame height changed during rotation`);
+        }
+        if (width > 920) assert.ok(Math.abs(sample.labelTop - first.labelTop) < .5, `${label}: label moved`);
+        assert.ok([sample.left, sample.right, sample.top, sample.bottom].every(value => value >= -1), `${label}: image clipped`);
+        assert.ok(sample.padding.every(value => Math.abs(value - sample.line) < .05), `${label}: padding differs from one line`);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
   }
 });
 
@@ -840,7 +1233,7 @@ test('command names, descriptions and legacy aliases stay in sync', { timeout: 6
       description: row.querySelector('.meta').textContent,
       clipped: row.querySelector('.label').scrollWidth > row.querySelector('.label').clientWidth + 1
     })));
-    for (const name of ['/chats', '/clear-files', '/art-whale-ansi', '/art-logo-color', '/mode', '/blocks-palette', '/blocks-stats', '/refresh', '/native', '/help']) {
+    for (const name of ['/chats', '/clear-files', '/art-whale-ansi', '/art-logo-color', '/mode', '/blocks-all', '/blocks-play', '/blocks-palette', '/blocks-stats', '/refresh', '/native', '/help']) {
       assert.ok(entries.some(entry => entry.name === name), `${name} missing from command picker`);
     }
     for (const name of ['/sessions', '/detach', '/model', '/quit', '/palette-cmyk', '/blocks-palette-cmyk']) {
@@ -921,7 +1314,9 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
     const measureArtLayout = () => art.evaluate(el => {
       const frame = el.parentElement.getBoundingClientRect();
       const picture = el.getBoundingClientRect();
-      const label = el.closest('.ht-hero').querySelector('.ht-hero-model').getBoundingClientRect();
+      const labelEl = el.closest('.ht-hero').querySelector('.ht-hero-model');
+      const label = labelEl.getBoundingClientRect();
+      const info = el.closest('.ht-panel').querySelector('.ht-info').getBoundingClientRect();
       return {
         labelOffset: label.top - frame.top,
         frameHeight: frame.height,
@@ -930,29 +1325,30 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
         left: picture.left - frame.left,
         right: frame.right - picture.right,
         top: picture.top - frame.top,
-        bottom: frame.bottom - picture.bottom
+        bottom: frame.bottom - picture.bottom,
+        padding: ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].map(key => parseFloat(getComputedStyle(el)[key])),
+        lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+        labelClipped: labelEl.scrollWidth > labelEl.clientWidth + 1,
+        labelOverlap: label.right - info.left
       };
     });
     const baselineLayout = await measureArtLayout();
     assert.ok(Math.abs(baselineLayout.frameHeight - 224.64) <= 1, 'the art frame should reserve one blank row on each edge');
+    assert.equal(baselineLayout.labelClipped, false, 'the narrower art column should keep the chat label readable');
+    assert.ok(baselineLayout.labelOverlap <= 1, 'the chat label should not overlap the info panel');
     for (const style of ['color', 'ansi']) {
       await input.fill('/art-whale-' + style);
       await input.press('Enter');
       await page.waitForFunction(s => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.style === s, style);
       await page.evaluate(() => document.fonts.ready);
       outputs[style] = await art.textContent();
-      const visibleRows = outputs[style].split('\n');
-      assert.equal(visibleRows.length, style === 'color' ? 34 : 24, `${style}: incorrect row count`);
-      const normalize = row => row.trim();
-      assert.equal(normalize(visibleRows[0]) + normalize(visibleRows.at(-1)), '', `${style}: outer rows must be blank`);
-      assert.ok(normalize(visibleRows[1]) && normalize(visibleRows.at(-2)), `${style}: more than one blank row on an edge`);
       const info = await art.evaluate(el => ({ client: el.clientWidth, scroll: el.scrollWidth, spans: el.querySelectorAll('span').length }));
       assert.ok(info.scroll <= info.client + 1, `${style} art must fit the hero column`);
       const layout = await measureArtLayout();
       assert.ok(Math.abs(layout.labelOffset - baselineLayout.labelOffset) <= 0.5, `${style}: model label moved`);
       assert.ok(Math.abs(layout.frameHeight - baselineLayout.frameHeight) <= 0.5, `${style}: frame height changed`);
-      assert.ok(Math.abs(layout.height - baselineLayout.height) <= 1, `${style}: picture height changed`);
-      assert.ok(Math.abs(layout.width - baselineLayout.width) <= 8, `${style}: picture width changed substantially`);
+      assert.ok(Math.abs(layout.left - layout.right) <= 1 && Math.abs(layout.top - layout.bottom) <= 1, `${style}: art is not centered`);
+      assert.ok(layout.padding.every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: padding must equal one line on all sides`);
       for (const side of ['left', 'right', 'top', 'bottom']) assert.ok(layout[side] >= -1, `${style}: picture clipped on ${side}`);
       if (style === 'color') assert.ok(info.spans > 10, 'color art uses colored character runs');
       else assert.equal(info.spans, 0, `${style} must follow the current theme color`);
@@ -966,11 +1362,12 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
       await page.waitForFunction(s => document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art').dataset.style === s, style);
       newArt[style] = await art.textContent();
       assert.match(newArt[style], /[░▒▓█]/, `${style} should contain block characters`);
-      assert.equal(newArt[style].split('\n').length, style.endsWith('color') ? 34 : 24);
       const spanCount = await art.locator('span').count();
       assert.ok(style.endsWith('color') ? spanCount > 1 : spanCount === 0, `${style}: incorrect color rendering`);
       const layout = await measureArtLayout();
       assert.ok(Math.abs(layout.labelOffset - baselineLayout.labelOffset) <= .5, `${style}: model label moved`);
+      assert.ok(Math.abs(layout.left - layout.right) <= 1 && Math.abs(layout.top - layout.bottom) <= 1, `${style}: art is not centered`);
+      assert.ok(layout.padding.every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: padding must equal one line on all sides`);
       for (const side of ['left', 'right', 'top', 'bottom']) assert.ok(layout[side] >= -1, `${style}: picture clipped on ${side}`);
     }
     assert.notEqual(newArt['logo-ansi'], outputs.ansi);

@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.11.4)
+## Current scope (v0.11.5)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -36,10 +36,13 @@ is the main variant; the ChatGPT version is archived at
   `/art` opens a style picker; `/art-whale-ansi` (default) and `/art-whale-color`
   select its two styles directly. The selection persists locally. The
   monochrome style uses the overlay accent; the color style retains its colors.
-  The artwork is centered in a fixed-size area so switching styles does not move
-  the chat label below it. The
-  72-frame animation is embedded in the generated script (42 × 30 cells for
-  monochrome, 60 × 42 for color), with no runtime WebGL or
+  Each style uses one shared symmetric crop window for every angle, so empty
+  outer edges are trimmed without moving the rotation center. The artwork is
+  centered in a fixed-size area, with one line-height of padding on all four
+  sides. Switching subjects or
+  styles keeps the center and the chat label below it in place. The
+  72-frame animation is embedded from source grids of 42 × 30 cells for
+  monochrome and 60 × 42 for color, with no runtime WebGL or
   network request. Reduced-motion displays a still frame; animation is skipped when
   the art is off-screen or the native UI is shown. The hero remains visible at narrow widths and
   scales down (`0.7×` at ≤920px, `0.6×` at ≤600px); the panel still drops below 600px height.
@@ -61,7 +64,8 @@ is the main variant; the ChatGPT version is archived at
   `#090C16` surface, `#293FA6` borders/active rows, `#4D6BFE` primary, `#7690FF` accent,
   `#A5B5FF` labels, `#D5D9E5` text, `#697386` muted text, `#69DBA8` success, `#F5BF65` warning
   and `#F87185` error. The six-row wordmark fades `#4D6BFE → #7690FF → #A5B5FF`.
-- **Chromatic streaming blocks (experimental)** — `/blocks` toggles the Canvas layer adapted from
+- **Chromatic streaming blocks (experimental)** — enabled by default for real DeepSeek answers;
+  `/blocks` can toggle the Canvas layer adapted from
   `../chromatic/engine.js`. It is not a permanent block mode: during the current assistant answer's
   stream, only that answer's `.ht-body` is replaced by blocks and the live answer is clipped
   to the reveal frontier so scrolling follows the blocks. Hanzi become one full square each, exactly
@@ -73,11 +77,14 @@ is the main variant; the ChatGPT version is archived at
   finishes first, the queued blocks keep flowing; after the queue drains and a short hold, all
   blocks return to text together. The layer caches target geometry and only draws visible blocks;
   scroll, resize and layout changes redraw from the cache; content inside collapsed `<details>` is
-  excluded so reasoning blocks collapse with the text. Inline KaTeX becomes one square block the
-  size of a Hanzi block. Display KaTeX becomes a grid of the same-size blocks with a small gutter
-  between blocks. While a target is blockified its text is not selectable, so the original words
-  are not exposed through selection. `/blocks-all` holds the whole
-  transcript as blocks for inspection/demo (session-only, off by default).
+  excluded so reasoning blocks collapse with the text. Inline KaTeX is covered by a continuous row
+  of blocks across each formula fragment, aligned with neighboring text. Display KaTeX becomes a
+  continuous grid of same-height blocks with rounded outer corners. While a target is blockified its text is not selectable, so the original words
+  are not exposed through selection. When a live answer finishes, its blocks drain and the original
+  text returns; blocks never remain as the resting live mode. The two block-display debug modes are:
+  `/blocks-all` keeps the whole transcript as blocks (session-only, off by default), and
+  `/blocks-play` replays the latest assistant answer's block-flow animation with auto-scroll (repeat
+  the command to stop).
   `/blocks-palette` opens the 16-template picker from `chromatic-palettes.md`; `/blocks-palette-<id>` selects a
   template directly. The default template is **CMYK** (`/blocks-palette-cmyk`), including the regular
   five-level opacity ladder; special templates use their own `opacityLevels`. Palette choice is
@@ -125,8 +132,9 @@ when typing `/blocks-palette-`.
 | `/mode` | Choose Chat or DeepThink mode. |
 | `/think` / `/search` | Toggle DeepThink reasoning / DeepSeek Web Search. |
 | `/stop` | Stop the current response. |
-| `/blocks` | Toggle blocks during response streaming. |
-| `/blocks-all` | Toggle blocks over the entire transcript for inspection. |
+| `/blocks` | Toggle the streaming block layer (default on). |
+| `/blocks-all` | Debug: replace the transcript with blocks that stay on. |
+| `/blocks-play` | Debug: scroll-play the latest answer's block-flow animation. |
 | `/blocks-stats` | Open the debug opacity histogram for generated and visible blocks. |
 | `/blocks-palette` / `/blocks-palette-<id>` | Choose a color-block palette / select one by ID. |
 | `/refresh` | Re-read the current DeepSeek conversation. |
@@ -213,6 +221,11 @@ The test chats used for this pass are synthetic and safe to inspect:
 - **KaTeX display math** — a follow-up in the `12*17=204` chat asked for a display integral and an
   inline `E = mc^2`; the overlay showed both with one `.katex-display`, no fallback and no raw math
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
+- **Chromatic stream and debug modes (v0.11.5)** — the installed Tampermonkey script was reloaded on
+  the real DeepSeek page. A synthetic bilingual whale prompt streamed through the live answer's
+  block canvas and then returned the original text; `/blocks-play` replayed the completed answer
+  with auto-scroll and again restored the text; `/blocks-all` held the whole transcript as blocks
+  and toggled back to text.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,

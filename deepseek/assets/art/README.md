@@ -6,6 +6,11 @@ script does not download models or use WebGL at runtime. The monochrome variant
 uses Unicode block characters and the current theme color; it does not emit ANSI
 terminal escape sequences.
 
+The build crops only shared empty edge cells across all angles and keeps color
+data aligned, so each frame retains its source rotation center. Each frame is
+centered in the same area as the whale character, with one line of physical
+padding on every side.
+
 The DeepSeek whale is built by `scripts/art-models/ventus-whale.js`, adapted
 from [`meto-ventus/dsh-ventus-whale`](https://github.com/meto-ventus/dsh-ventus-whale),
 commit `c439211835930e9876d8130887543b033ae8f327`, MIT License,

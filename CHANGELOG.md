@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.5 — 2026-12-27
+
+- Trim shared empty art edges without moving each angle's rotation center, add
+  one line of equal padding on all sides, and keep both artworks centered in the
+  same stable display area.
+- Align mixed text and inline math to their visual rows, snap block edges to
+  device pixels, and render formulas continuously with rounded outer corners on
+  display formulas.
+- Keep Chromatic blocks streaming-only by default, returning the original text when an answer
+  finishes. Keep `/blocks-all` as a session-only persistent-block debug mode and add
+  `/blocks-play` for an auto-scrolling replay of the latest answer's block flow.
+
 ## 0.11.4 — 2026-12-26
 
 - Add rotating DeepSeek logo artwork in color and ANSI Block Art.

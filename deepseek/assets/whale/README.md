@@ -3,11 +3,14 @@
 `caduceus.txt` preserves the previous Hermes caduceus unchanged.
 `frames.json` contains 72 pre-rendered angles for two styles. ANSI Block Art
 uses a 42 × 30 character grid; color uses 60 × 42 to retain
-more detail within the same panel. The display removes three of the four empty rows at each edge of the
-monochrome frames and four of the five empty rows at each edge of the color
-frames, leaving one blank row above and below. The build verifies those areas
-contain no artwork. `npm run build`
-inlines it; the browser does not load these files separately.
+more detail within the same panel. The original grids remain unchanged in this
+file. The build removes empty outer rows and columns with one shared symmetric
+crop window per style, keeping every angle at its source rotation center and
+cropping color codes to the same boundaries as their glyphs. The display adds
+one line-height of padding to each side and centers every frame in a fixed
+display area.
+`npm run build` inlines the resulting frames; the browser does not load these
+files separately.
 
 The source GLB and the Three.js/Draco generation dependencies are under
 `source/`. They come from [banipest/deepseek-chan-3d](https://github.com/banipest/deepseek-chan-3d)
