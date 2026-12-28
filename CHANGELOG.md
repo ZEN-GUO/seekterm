@@ -2,6 +2,8 @@
 
 ## 0.11.5 — 2026-12-27
 
+- Animate all four artworks during response generation with pre-rendered 3D
+  height frames while keeping their character grids and surrounding layout fixed.
 - Trim shared empty art edges without moving each angle's rotation center, add
   one line of equal padding on all sides, and keep both artworks centered in the
   same stable display area.

@@ -1,14 +1,15 @@
 # Rotating whale artwork
 
 `caduceus.txt` preserves the previous Hermes caduceus unchanged.
-`frames.json` contains 72 pre-rendered angles for two styles. ANSI Block Art
+`frames.json` contains 72 pre-rendered angles for two styles. `bob-frames.json`
+contains four additional 3D heights per angle; the base frame supplies the
+middle height. ANSI Block Art
 uses a 42 × 30 character grid; color uses 60 × 42 to retain
 more detail within the same panel. The original grids remain unchanged in this
 file. The build removes empty outer rows and columns with one shared symmetric
-crop window per style, keeping every angle at its source rotation center and
-cropping color codes to the same boundaries as their glyphs. The display adds
-one line-height of padding to each side and centers every frame in a fixed
-display area.
+crop window per style across all angles and heights, keeping every angle at its source rotation
+center and cropping color codes to the same boundaries as their glyphs. Resting
+frames reserve a blank row on each side; all frames share a fixed display area.
 `npm run build` inlines the resulting frames; the browser does not load these
 files separately.
 
@@ -26,6 +27,7 @@ then in another terminal run:
 
 ```sh
 node scripts/generate-whale-frames.mjs
+node scripts/generate-whale-frames.mjs --bob
 npm run build
 ```
 

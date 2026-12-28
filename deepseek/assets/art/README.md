@@ -6,10 +6,10 @@ script does not download models or use WebGL at runtime. The monochrome variant
 uses Unicode block characters and the current theme color; it does not emit ANSI
 terminal escape sequences.
 
-The build crops only shared empty edge cells across all angles and keeps color
-data aligned, so each frame retains its source rotation center. Each frame is
-centered in the same area as the whale character, with one line of physical
-padding on every side.
+`logo-bob-frames.json` adds four 3D height frames per angle. The build crops only
+shared empty edge cells across all angles and heights and keeps color data
+aligned, so each frame retains its source rotation center. Resting frames have
+one blank row on each side and share a fixed display area with the whale character.
 
 The DeepSeek whale is built by `scripts/art-models/ventus-whale.js`, adapted
 from [`meto-ventus/dsh-ventus-whale`](https://github.com/meto-ventus/dsh-ventus-whale),
@@ -24,6 +24,6 @@ The fish cake model and frames are preserved separately in
 not embedded in this version of the script.
 
 To regenerate, start `npm run serve`, then run
-`node scripts/generate-art-frames.mjs` and `npm run build`. Set
+`node scripts/generate-art-frames.mjs`, `node scripts/generate-art-frames.mjs --bob`, and `npm run build`. Set
 `ART_GENERATOR_URL` or `CHROME_PATH` if needed. The generation uses Chrome WebGL;
 rendering can vary with the browser and graphics driver.

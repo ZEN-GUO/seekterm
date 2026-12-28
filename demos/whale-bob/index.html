@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鲸鱼娘字符跳动 · 三种方案对比</title>
+<link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+<main>
+  <header class="header">
+    <p class="eyebrow">DEEPSEEK / CHARACTER ANIMATION</p>
+    <h1>鲸鱼娘字符跳动 <span>三种方案对比</span></h1>
+    <p class="intro">同一只彩色鲸鱼娘，同步旋转和跳动。画框固定，画面由字符帧的变化组成。</p>
+    <div class="controls">
+      <button id="play" type="button">暂停播放</button>
+      <button id="rotation" type="button" aria-pressed="false">固定旋转角度</button>
+      <span id="status" role="status">正在加载字符帧…</span>
+    </div>
+  </header>
+  <section class="cards" aria-label="三种跳动方案">
+    <article class="card"><div class="card-heading"><span class="number">01</span><div><h2>整行移动</h2><p>把现有字符和颜色一起移动一整行</p></div></div><div class="display"><pre id="whole" aria-label="整行移动的鲸鱼娘"></pre></div><div class="note"><strong>离散整行</strong><span>保留原有字符和色彩；每一步是一整行。</span></div></article>
+    <article class="card featured"><div class="card-heading"><span class="number">02</span><div><h2>3D 高度帧</h2><p>从不同高度重新生成彩色字符帧</p></div></div><div class="display"><pre id="model" aria-label="3D 高度帧的鲸鱼娘"></pre></div><div class="note"><strong>五档高度</strong><span>字符和颜色按模型位置重新采样。</span></div></article>
+    <article class="card"><div class="card-heading"><span class="number">03</span><div><h2>上下半格字符</h2><p>使用 ▀、▄ 和前景 / 背景色移动半行</p></div></div><div class="display"><pre id="half" aria-label="上下半格字符的鲸鱼娘"></pre></div><div class="note"><strong>半行步进</strong><span>在半行位置近似原有色块；纹理会有所变化。</span></div></article>
+  </section>
+  <p class="footer">本页面仅用于比较小样。开始时模拟回答生成；暂停可查看静态帧。所有字符画使用相同的固定画框。</p>
+</main>
+<script type="module" src="./preview.js"></script>
+</body>
+</html>

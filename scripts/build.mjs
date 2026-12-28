@@ -167,23 +167,67 @@ function sharedCrop(frames, style, cols, rows) {
   const trimY = Math.min(top, rows - 1 - bottom);
   return { left: trimX, right: cols - 1 - trimX, top: trimY, bottom: rows - 1 - trimY };
 }
-function compactArt(art) {
+function compactArt(art, bob) {
+  assert(bob.version === 1 && JSON.stringify(bob.levels) === JSON.stringify([-.65, -.325, .325, .65]) &&
+    bob.frames.length === art.frames.length, 'invalid bob animation metadata');
+  for (const variants of bob.frames) {
+    assert(variants.length === bob.levels.length, 'incomplete bob height variants');
+    for (const frame of variants) for (const name of ['ansi', 'color', 'rgb']) {
+      const isColor = name !== 'ansi';
+      const width = isColor ? art.colorCols * (name === 'rgb' ? 2 : 1) : art.cols;
+      const rows = isColor ? art.colorRows : art.rows;
+      const lines = typeof frame[name] === 'string' ? frame[name].split('\n') : [];
+      assert(lines.length === rows && lines.every(row => row.length === width), `invalid bob frame ${name}`);
+    }
+  }
+  const all = [...art.frames, ...bob.frames.flat()];
+  const plan = (style, cols, rows) => {
+    const baseline = sharedCrop(art.frames, style, cols, rows);
+    const union = sharedCrop(all, style, cols, rows);
+    const trimX = Math.min(baseline.left, union.left);
+    // Keep one empty row on either side at rest, and room for all heights.
+    const trimY = Math.min(Math.max(0, baseline.top - 1), union.top);
+    return { left: trimX, right: cols - 1 - trimX, top: trimY, bottom: rows - 1 - trimY };
+  };
   const plans = {
-    ansi: sharedCrop(art.frames, 'ansi', art.cols, art.rows),
-    color: sharedCrop(art.frames, 'color', art.colorCols, art.colorRows)
+    ansi: plan('ansi', art.cols, art.rows),
+    color: plan('color', art.colorCols, art.colorRows)
   };
   const slice = (text, area, stride = 1) => text.split('\n').slice(area.top, area.bottom + 1)
     .map(row => row.slice(area.left * stride, (area.right + 1) * stride)).join('\n');
-  return {
-    ...art,
-    frames: art.frames.map((frame) => ({
+  const compactFrame = (frame) => ({
       ansi: slice(frame.ansi, plans.ansi),
       color: slice(frame.color, plans.color),
       rgb: slice(frame.rgb, plans.color, 2)
+  });
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  // A bitmap marks characters changed from the corresponding resting frame;
+  // the second string stores only the replacements. All art glyphs are BMP.
+  const delta = (base, next) => {
+    assert(base.length === next.length, 'bob frame dimensions changed');
+    let bitmap = '', changes = '';
+    for (let start = 0; start < base.length; start += 6) {
+      let bits = 0;
+      for (let bit = 0; bit < 6 && start + bit < base.length; bit++) {
+        const index = start + bit;
+        if (base[index] !== next[index]) { bits |= 1 << bit; changes += next[index]; }
+      }
+      bitmap += alphabet[bits];
+    }
+    return [bitmap, changes];
+  };
+  const frames = art.frames.map(compactFrame);
+  return {
+    ...art,
+    frames,
+    bobFrames: bob.frames.map((variants, index) => variants.map(frame => {
+      const next = compactFrame(frame), base = frames[index];
+      return Object.fromEntries(['ansi', 'color', 'rgb'].map(key => [key, delta(base[key], next[key])]));
     }))
   };
 }
-const withWhale = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(compactArt(whale)));
+const whaleBob = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets/whale/bob-frames.json'), 'utf8'));
+const withWhale = withFonts.replace('/* __HERMES_WHALE_FRAMES__ */ null', () => JSON.stringify(compactArt(whale, whaleBob)));
 assert(withWhale !== withFonts, 'whale frame data marker missing');
 const extraArt = {};
 for (const subject of ['logo']) {
@@ -202,7 +246,8 @@ for (const subject of ['logo']) {
       }
     }
   }
-  extraArt[subject] = compactArt(art);
+  const bob = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets/art', `${subject}-bob-frames.json`), 'utf8'));
+  extraArt[subject] = compactArt(art, bob);
 }
 const withArt = withWhale.replace('/* __HERMES_EXTRA_ART_FRAMES__ */ null', () => JSON.stringify(extraArt));
 assert(withArt !== withWhale, 'extra art frame data marker missing');

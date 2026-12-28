@@ -31,6 +31,7 @@
   const WHALE_STYLES = { ansi: 'Whale · ANSI Block Art', color: 'Whale · Color', 'logo-ansi': 'DeepSeek Logo · ANSI Block Art', 'logo-color': 'DeepSeek Logo · Color' };
   const WHALE_DEFAULT = 'ansi';
   const WHALE_PERIOD_MS = 12000;
+  const WHALE_BOB_PERIOD_MS = 1400;
   // Color-block templates from the project-level chromatic-palettes.md.
   const CHROMATIC_PALETTE_KEY = 'hermesTui.chromaticPalette.v1';
   const CHROMATIC_DEFAULT_PALETTE = 'cmyk';
@@ -262,6 +263,8 @@
     whaleEl: null,
     whaleFrame: -1,
     whaleEpoch: 0,
+    whaleBobLevel: 2,
+    whaleBobEpoch: 0,
     tabs: loadTabs(),
     tabsEl: null,
     tabsSig: '',
@@ -1798,8 +1801,9 @@
     .ht-compact span { color: var(--muted); font-weight: 400; }
     .ht-panel { --whale-scale: 1; border: 1px solid var(--border); border-radius: 7px; padding: 0.75em var(--term-gutter); margin: 0.5em 0 0.9em; display: grid; grid-template-columns: minmax(0, calc(18.5em * var(--whale-scale))) minmax(0, 1fr); column-gap: 2ch; align-items: start; }
     .ht-hero { min-width: 0; }
-    .ht-whale-frame { height: calc(18.72em * var(--whale-scale, 1)); display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .ht-whale-art { flex: none; margin: 0; padding: 1em; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
+    /* Leave room for glyph ink outside line boxes without shifting the label. */
+    .ht-whale-frame { height: calc(18.72em * var(--whale-scale, 1) + 4px); margin-block: -2px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .ht-whale-art { flex: none; margin: 0; padding: 0 1em; white-space: pre; font-family: "HTWhaleMono", monospace; font-size: calc(0.78em * var(--whale-scale, 1)); line-height: 1; color: var(--accent); font-weight: 400; font-variant-ligatures: none; }
     .ht-whale-art[data-style="color"], .ht-whale-art[data-style$="-color"] { font-size: calc(0.5505882353em * var(--whale-scale, 1)); }
     .ht-hero-model { width: max-content; max-width: calc(100% + 2ch); margin-top: 0.5em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ht-hero-model .muted, .ht-muted { color: var(--muted); }
@@ -2402,7 +2406,10 @@
     state.messages = messages;
 
     const busy = deepseekBusy();
-    if (busy && !state.busy) state.busySince = Date.now();
+    if (busy && !state.busy) {
+      state.busySince = Date.now();
+      state.whaleBobEpoch = performance.now();
+    }
     if (!busy) state.busySince = 0;
     state.busy = busy;
     if (state.chromaticLayer) state.chromaticLayer.setBusy(busy);
@@ -2692,16 +2699,38 @@
   // The frames were rendered offline from the credited 3D model. The built
   // userscript uses no WebGL, remote requests or model downloads at runtime.
   const WHALE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  function renderWhale(index) {
+  function restoreArtDelta(base, [bitmap, changes]) {
+    let result = '', index = 0, change = 0;
+    for (const entry of bitmap) {
+      const bits = WHALE_ALPHABET.indexOf(entry);
+      for (let bit = 0; bit < 6 && index < base.length; bit++, index++) {
+        result += bits & (1 << bit) ? changes[change++] : base[index];
+      }
+    }
+    return result;
+  }
+  function renderWhale(index, level = state.whaleBobLevel) {
     if (!state.whaleEl || !WHALE_FRAMES || !WHALE_FRAMES.frames.length) return;
     const [subject, variant] = state.whaleStyle.split('-');
     const animation = variant ? EXTRA_ART_FRAMES?.[subject] : WHALE_FRAMES;
     const style = variant || state.whaleStyle;
     if (!animation || !animation.frames.length) return;
-    const frame = animation.frames[index % animation.frames.length];
+    const frameIndex = index % animation.frames.length;
+    const base = animation.frames[frameIndex];
+    const delta = level === 2 ? null : animation.bobFrames[frameIndex][level < 2 ? level : level - 1];
+    const frame = delta ? (style === 'color'
+      ? { color: restoreArtDelta(base.color, delta.color), rgb: restoreArtDelta(base.rgb, delta.rgb) }
+      : { ansi: restoreArtDelta(base.ansi, delta.ansi) }) : base;
+    // Keep the character grid's box stable when glyph metrics vary by a
+    // fraction of a pixel between frames.
+    const columns = frame[style].indexOf('\n');
+    const width = `calc(${columns}ch + 2em)`;
+    if (state.whaleEl.style.width !== width) state.whaleEl.style.width = width;
     state.whaleFrame = index;
+    state.whaleBobLevel = level;
     state.whaleEl.dataset.style = state.whaleStyle;
     state.whaleEl.dataset.frame = String(index);
+    state.whaleEl.dataset.height = String(level);
     state.whaleEl.setAttribute('aria-label', variant ? 'Rotating DeepSeek logo character art' : 'Rotating whale character art');
     if (style !== 'color') {
       state.whaleEl.textContent = frame[style];
@@ -2738,8 +2767,10 @@
     const rect = state.whaleEl.getBoundingClientRect();
     const view = state.app.getBoundingClientRect();
     if (!rect.width || !rect.height || rect.bottom < view.top || rect.top > view.bottom) return;
-    const index = reduced ? 0 : Math.floor((performance.now() - state.whaleEpoch) / WHALE_PERIOD_MS * WHALE_FRAMES.frames.length) % WHALE_FRAMES.frames.length;
-    if (index !== state.whaleFrame) renderWhale(index);
+    const now = performance.now();
+    const index = reduced ? 0 : Math.floor((now - state.whaleEpoch) / WHALE_PERIOD_MS * WHALE_FRAMES.frames.length) % WHALE_FRAMES.frames.length;
+    const level = state.busy && !reduced ? Math.round((1 - Math.sin((now - state.whaleBobEpoch) / WHALE_BOB_PERIOD_MS * 2 * Math.PI)) * 2) : 2;
+    if (index !== state.whaleFrame || level !== state.whaleBobLevel) renderWhale(index, level);
   }
 
   function setWhaleStyle(style) {
@@ -3156,6 +3187,7 @@ ${COMMAND_GROUPS.map((group) => {
   window.__hermesTui = {
     state,
     refresh,
+    tickWhale,
     openPalette,
     openSessions,
     openAttachPicker,

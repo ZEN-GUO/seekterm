@@ -23,7 +23,7 @@ try {
     const aspect = .6, height = Math.max(size.y * 1.55, Math.hypot(size.x, size.z) * 1.32 / aspect);
     const camera = new T.OrthographicCamera(-height*aspect/2, height*aspect/2, height/2, -height/2, .01, 100);
     camera.position.set(0, 0, 20); camera.lookAt(0, 0, 0);
-    return {pivot, camera};
+    return {pivot, camera, height};
   }
   function pixels(w, h) {
     sample.width = w; sample.height = h; ctx.clearRect(0,0,w,h);
@@ -70,6 +70,20 @@ try {
     }
     scene.remove(pivot);
     return {version:1,cols:42,rows:30,colorCols:60,colorRows:42,frames};
+  };
+  let bobSubject;
+  window.renderArtBobAngle = (name, index) => {
+    bobSubject ||= createSubject(name);
+    const {pivot, camera, height}=bobSubject;
+    pivot.rotation.y=index*2*Math.PI/N;
+    const frames=[-.65,-.325,.325,.65].map(offset=>{
+      pivot.position.y=offset*height/60;
+      renderer.render(scene,camera);
+      const mono=sampleCells(pixels(84,168),42,42,6,36,false);
+      const color=sampleCells(pixels(120,240),60,60,9,51,true);
+      return {ansi:mono.text,color:color.text,rgb:color.rgb};
+    });
+    return frames;
   };
   window.artReady=true;
 } catch(e) { console.error(e); window.artError=String(e); }

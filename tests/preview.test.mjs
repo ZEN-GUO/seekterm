@@ -1113,7 +1113,7 @@ test('whale animation assets have complete, unclipped frames', async () => {
   }
 });
 
-test('embedded art uses one shared edge crop per style and retains the rotation center', async () => {
+test('embedded art keeps a shared crop for every angle and bob height', async () => {
   const script = await readFile(path.join(ROOT, 'deepseek/hermes-tui.user.js'), 'utf8');
   const payload = name => {
     const prefix = `  const ${name} = `;
@@ -1122,33 +1122,54 @@ test('embedded art uses one shared edge crop per style and retains the rotation 
     return JSON.parse(line.slice(prefix.length, -1));
   };
   const embedded = { whale: payload('WHALE_FRAMES'), logo: payload('EXTRA_ART_FRAMES').logo };
-  for (const [name, file] of [['whale', 'whale/frames.json'], ['logo', 'art/logo-frames.json']]) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const restore = (base, [bitmap, changes]) => {
+    let result = '', index = 0, change = 0;
+    for (const entry of bitmap) {
+      const bits = alphabet.indexOf(entry);
+      for (let bit = 0; bit < 6 && index < base.length; bit++, index++) result += bits & (1 << bit) ? changes[change++] : base[index];
+    }
+    assert.equal(change, changes.length, 'all replacements should be used');
+    return result;
+  };
+  for (const [name, file, bobFile] of [['whale', 'whale/frames.json', 'whale/bob-frames.json'],
+    ['logo', 'art/logo-frames.json', 'art/logo-bob-frames.json']]) {
     const original = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets', file), 'utf8'));
-    assert.equal(embedded[name].frames.length, original.frames.length);
+    const bob = JSON.parse(await readFile(path.join(ROOT, 'deepseek/assets', bobFile), 'utf8'));
+    assert.deepEqual(bob.levels, [-.65, -.325, .325, .65]);
+    assert.equal(bob.frames.length, 72);
+    assert.equal(embedded[name].frames.length, 72);
+    assert.equal(embedded[name].bobFrames.length, 72);
     for (const style of ['ansi', 'color']) {
       const cols = style === 'color' ? original.colorCols : original.cols;
       const rows = style === 'color' ? original.colorRows : original.rows;
-      let left = cols, right = -1, top = rows, bottom = -1;
-      for (const frame of original.frames) {
-        frame[style].split('\n').forEach((row, y) => {
-          for (let x = 0; x < row.length; x++) {
-            if (row[x] === ' ') continue;
+      const bounds = frames => {
+        let left = cols, right = -1, top = rows, bottom = -1;
+        for (const frame of frames) frame[style].split('\n').forEach((row, y) => {
+          for (let x = 0; x < row.length; x++) if (row[x] !== ' ') {
             left = Math.min(left, x); right = Math.max(right, x);
             top = Math.min(top, y); bottom = Math.max(bottom, y);
           }
         });
-      }
-      const trimX = Math.min(left, cols - 1 - right);
-      const trimY = Math.min(top, rows - 1 - bottom);
-      const area = { left: trimX, right: cols - 1 - trimX, top: trimY, bottom: rows - 1 - trimY };
-      assert.equal(area.left, cols - 1 - area.right, `${name} ${style}: crop must stay centered horizontally`);
-      assert.equal(area.top, rows - 1 - area.bottom, `${name} ${style}: crop must stay centered vertically`);
-      for (let index = 0; index < original.frames.length; index++) {
-        const src = original.frames[index], packed = embedded[name].frames[index];
-        const slice = (text, stride) => text.split('\n').slice(area.top, area.bottom + 1)
-          .map(row => row.slice(area.left * stride, (area.right + 1) * stride)).join('\n');
-        assert.equal(packed[style], slice(src[style], 1), `${name} ${style} frame ${index}: shared crop changed`);
-        if (style === 'color') assert.equal(packed.rgb, slice(src.rgb, 2), `${name} frame ${index}: colors do not match glyphs`);
+        return { trimX: Math.min(left, cols - 1 - right), trimY: Math.min(top, rows - 1 - bottom) };
+      };
+      const baseline = bounds(original.frames), union = bounds([...original.frames, ...bob.frames.flat()]);
+      const trimX = Math.min(baseline.trimX, union.trimX);
+      const trimY = Math.min(Math.max(0, baseline.trimY - 1), union.trimY);
+      const slice = (text, stride) => text.split('\n').slice(trimY, rows - trimY)
+        .map(row => row.slice(trimX * stride, (cols - trimX) * stride)).join('\n');
+      for (let index = 0; index < 72; index++) {
+        const base = embedded[name].frames[index];
+        const entries = [[original.frames[index], base],
+          ...bob.frames[index].map((frame, height) => [frame, Object.fromEntries(['ansi', 'color', 'rgb'].map(key =>
+            [key, restore(base[key], embedded[name].bobFrames[index][height][key])]))])];
+        assert.equal(entries.length, 5);
+        for (const [src, packed] of entries) {
+          assert.equal(packed[style], slice(src[style], 1), `${name} ${style} frame ${index}: crop changed`);
+          if (style === 'color') assert.equal(packed.rgb, slice(src.rgb, 2), `${name} frame ${index}: colors do not match glyphs`);
+        }
+        const resting = embedded[name].frames[index][style].split('\n');
+        assert.equal(resting[0].trim() + resting.at(-1).trim(), '', `${name} ${style}: resting frame needs one blank row per edge`);
       }
     }
   }
@@ -1206,7 +1227,7 @@ test('art stays centered with equal padding while changing styles and angles', {
         }
         if (width > 920) assert.ok(Math.abs(sample.labelTop - first.labelTop) < .5, `${label}: label moved`);
         assert.ok([sample.left, sample.right, sample.top, sample.bottom].every(value => value >= -1), `${label}: image clipped`);
-        assert.ok(sample.padding.every(value => Math.abs(value - sample.line) < .05), `${label}: padding differs from one line`);
+        assert.ok(sample.padding[0] === 0 && sample.padding[2] === 0 && [sample.padding[1], sample.padding[3]].every(value => Math.abs(value - sample.line) < .05), `${label}: incorrect fixed-frame padding`);
       }
       await page.close();
     }
@@ -1333,7 +1354,7 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
       };
     });
     const baselineLayout = await measureArtLayout();
-    assert.ok(Math.abs(baselineLayout.frameHeight - 224.64) <= 1, 'the art frame should reserve one blank row on each edge');
+    assert.ok(Math.abs(baselineLayout.frameHeight - 228.64) <= 1, 'the art frame should leave room for glyph edges');
     assert.equal(baselineLayout.labelClipped, false, 'the narrower art column should keep the chat label readable');
     assert.ok(baselineLayout.labelOverlap <= 1, 'the chat label should not overlap the info panel');
     for (const style of ['color', 'ansi']) {
@@ -1348,7 +1369,7 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
       assert.ok(Math.abs(layout.labelOffset - baselineLayout.labelOffset) <= 0.5, `${style}: model label moved`);
       assert.ok(Math.abs(layout.frameHeight - baselineLayout.frameHeight) <= 0.5, `${style}: frame height changed`);
       assert.ok(Math.abs(layout.left - layout.right) <= 1 && Math.abs(layout.top - layout.bottom) <= 1, `${style}: art is not centered`);
-      assert.ok(layout.padding.every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: padding must equal one line on all sides`);
+      assert.ok(layout.padding[0] === 0 && layout.padding[2] === 0 && [layout.padding[1], layout.padding[3]].every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: horizontal padding must equal one line`);
       for (const side of ['left', 'right', 'top', 'bottom']) assert.ok(layout[side] >= -1, `${style}: picture clipped on ${side}`);
       if (style === 'color') assert.ok(info.spans > 10, 'color art uses colored character runs');
       else assert.equal(info.spans, 0, `${style} must follow the current theme color`);
@@ -1367,7 +1388,7 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
       const layout = await measureArtLayout();
       assert.ok(Math.abs(layout.labelOffset - baselineLayout.labelOffset) <= .5, `${style}: model label moved`);
       assert.ok(Math.abs(layout.left - layout.right) <= 1 && Math.abs(layout.top - layout.bottom) <= 1, `${style}: art is not centered`);
-      assert.ok(layout.padding.every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: padding must equal one line on all sides`);
+      assert.ok(layout.padding[0] === 0 && layout.padding[2] === 0 && [layout.padding[1], layout.padding[3]].every(p => Math.abs(p - layout.lineHeight) < .05), `${style}: horizontal padding must equal one line`);
       for (const side of ['left', 'right', 'top', 'bottom']) assert.ok(layout[side] >= -1, `${style}: picture clipped on ${side}`);
     }
     assert.notEqual(newArt['logo-ansi'], outputs.ansi);
@@ -1412,6 +1433,84 @@ test('whale and logo art: four commands, picker, persistence, animation and redu
     await page.evaluate(() => window.__hermesTui.setEnabled(true));
     assert.deepEqual(external, [], 'art should not require external requests');
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('3D height frames animate all artwork inside a stable layout', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
+  try {
+    await page.goto(`${baseUrl}/deepseek/preview.html?demo=whale-bounce`);
+    await page.waitForFunction(() => window.__hermesTui?.state?.busy && window.__hermesTui.state.whaleStyle === 'color');
+    await page.evaluate(() => document.fonts.ready);
+    const input = page.locator('#ht-input');
+    for (const width of [1440, 800, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const [style, command] of [['color', '/art-whale-color'], ['ansi', '/art-whale-ansi'],
+        ['logo-color', '/art-logo-color'], ['logo-ansi', '/art-logo-ansi']]) {
+        await input.fill(command);
+        await input.press('Enter');
+        const samples = await page.evaluate(() => {
+          const root = document.getElementById('hermes-tui-host').shadowRoot;
+          const api = window.__hermesTui, state = api.state;
+          const art = root.querySelector('#ht-whale-art'), frame = root.querySelector('.ht-whale-frame');
+          const info = root.querySelector('.ht-info'), label = root.querySelector('.ht-hero-model');
+          const rect = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
+          const results = [];
+          for (const angle of [0, 18, 36, 54, 71]) for (const [level, elapsed] of [[0,350], [1,1400/12], [2,0], [3,1400*7/12], [4,1050]]) {
+            const now = performance.now();
+            state.whaleEpoch = now - angle * 12000 / 72;
+            state.whaleBobEpoch = now - elapsed;
+            api.tickWhale();
+            const content = [];
+            const walker = document.createTreeWalker(art, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+              let offset = 0;
+              for (const line of node.data.split('\n')) {
+                const start = line.search(/\S/);
+                if (start >= 0) {
+                  const range = document.createRange();
+                  range.setStart(node, offset + start);
+                  range.setEnd(node, offset + line.trimEnd().length);
+                  content.push(...range.getClientRects());
+                }
+                offset += line.length + 1;
+              }
+            }
+            results.push({ angle, level, actualAngle: Number(art.dataset.frame), actualLevel: Number(art.dataset.height),
+              art: rect(art), frame: rect(frame), info: rect(info), label: rect(label), text: art.textContent,
+              transform: getComputedStyle(art).transform,
+              contentTop: Math.min(...content.map(item => item.top)), contentBottom: Math.max(...content.map(item => item.bottom)) });
+          }
+          return results;
+        });
+        for (const sample of samples) {
+          const description = `${width}px ${style} angle ${sample.angle} height ${sample.level}`;
+          assert.equal(sample.actualAngle, sample.angle, `${description}: wrong rotation frame`);
+          assert.equal(sample.actualLevel, sample.level, `${description}: wrong height frame`);
+          assert.equal(sample.transform, 'none', `${description}: the character container must remain fixed`);
+          for (const part of ['art', 'frame', 'info', 'label']) assert.deepEqual(sample[part], samples[0][part], `${description}: ${part} moved`);
+          assert.ok(sample.contentTop >= sample.frame[1] - 1 && sample.contentBottom <= sample.frame[1] + sample.frame[3] + 1,
+            `${description}: artwork should stay within its frame`);
+        }
+        assert.ok(new Set(samples.filter(sample => sample.angle === 0).map(sample => sample.text)).size >= 3,
+          `${width}px ${style}: different heights should change the characters`);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const reduced = await page.evaluate(() => { window.__hermesTui.tickWhale(); const pre = document.querySelector('#hermes-tui-host').shadowRoot.querySelector('#ht-whale-art'); return [pre.dataset.frame, pre.dataset.height]; });
+        assert.deepEqual(reduced, ['0', '2'], `${style}: reduced motion should show the centered first frame`);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+      }
+    }
+    await page.evaluate(() => { window.__HERMES_TUI_PREVIEW__.forceBusy(false); window.__hermesTui.refresh(); window.__hermesTui.tickWhale(); });
+    for (const command of ['/art-whale-color', '/art-whale-ansi', '/art-logo-color', '/art-logo-ansi']) {
+      await input.fill(command); await input.press('Enter');
+      assert.equal(await page.locator('#ht-whale-art').getAttribute('data-height'), '2', `${command}: height should reset when generation ends`);
+    }
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

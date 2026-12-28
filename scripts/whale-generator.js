@@ -12,8 +12,8 @@ try {
   const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());scene.remove(model);const pivot=new T.Group();scene.add(pivot);model.position.sub(center);pivot.add(model);
   const aspect=C*.60/R,height=Math.max(size.y*1.16,Math.hypot(size.x,size.z)*1.12/aspect),width=height*aspect;
   const camera=new T.OrthographicCamera(-width/2,width/2,height/2,-height/2,0.01,Math.max(size.length()*10,100));camera.position.set(0,0,Math.max(size.length()*3,5));camera.lookAt(0,0,0);
-  function frame(angle){
-    pivot.rotation.y=angle*Math.PI/180;renderer.render(scene,camera);ctx.clearRect(0,0,W,H);ctx.drawImage(renderer.domElement,0,0,W,H);const p=ctx.getImageData(0,0,W,H).data;
+  function frame(angle, offset=0){
+    pivot.rotation.y=angle*Math.PI/180;pivot.position.y=offset*height/CR;renderer.render(scene,camera);ctx.clearRect(0,0,W,H);ctx.drawImage(renderer.domElement,0,0,W,H);const p=ctx.getImageData(0,0,W,H).data;
     const out={ansi:[],color:[],rgb:[]};
     for(let row=6;row<R-6;row++){let b='';
       for(let col=0;col<C;col++){
@@ -48,5 +48,7 @@ try {
     }
     return Object.fromEntries(Object.entries(out).map(([k,v])=>[k,v.join('\n')]));
   }
-  window.renderWhaleFrames=()=>Array.from({length:N},(_,i)=>frame(i*360/N));window.whaleReady=true;
+  window.renderWhaleFrames=()=>Array.from({length:N},(_,i)=>frame(i*360/N));
+  window.renderWhaleBobAngle=(index)=>[-.65,-.325,.325,.65].map(offset=>frame(index*360/N,offset));
+  window.whaleReady=true;
 } catch(e){console.error(e);window.whaleError=String(e)}

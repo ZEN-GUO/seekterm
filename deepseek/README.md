@@ -38,10 +38,11 @@ is the main variant; the ChatGPT version is archived at
   monochrome style uses the overlay accent; the color style retains its colors.
   Each style uses one shared symmetric crop window for every angle, so empty
   outer edges are trimmed without moving the rotation center. The artwork is
-  centered in a fixed-size area, with one line-height of padding on all four
-  sides. Switching subjects or
+  centered in a fixed-size area; its resting frame has one empty line on every
+  side. During response generation, pre-rendered 3D height frames make the art
+  bob within that fixed area without moving nearby text. Switching subjects or
   styles keeps the center and the chat label below it in place. The
-  72-frame animation is embedded from source grids of 42 × 30 cells for
+  72-angle animation and four additional height frames per angle are embedded from source grids of 42 × 30 cells for
   monochrome and 60 × 42 for color, with no runtime WebGL or
   network request. Reduced-motion displays a still frame; animation is skipped when
   the art is off-screen or the native UI is shown. The hero remains visible at narrow widths and

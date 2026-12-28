@@ -322,6 +322,18 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
     await waitFor(() => window.__hermesTui?.state?.built === true);
     return window.__hermesTui;
   };
+  if (demo === 'whale-bounce') {
+    (async () => {
+      await ready();
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const input = root.querySelector('#ht-input');
+      input.value = '/art-whale-color';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      root.querySelector('#ht-scroll').scrollTop = 0;
+      window.__HERMES_TUI_PREVIEW__.forceBusy(true);
+    })();
+    return;
+  }
   if (demo === 'all') {
     (async () => {
       const api = await ready();
