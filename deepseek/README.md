@@ -232,8 +232,8 @@ The test chats used for this pass are synthetic and safe to inspect:
   into blocks, streamed the new answer through its frozen whole-line queue, then restored original
   text for prompt and answer together. `/blocks-play` replayed the full transcript flow and
   `/blocks-all` held the whole transcript as blocks before toggling back. In a long synthetic
-  conversation where DeepSeek temporarily unmounted offscreen rows, the overlay retained all eight
-  message bodies and included them as prompt/context/live block targets.
+  conversation where DeepSeek temporarily unmounted offscreen rows, the overlay retained every message body (ten in the final test) and included them as
+  prompt/context/live block targets.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,
