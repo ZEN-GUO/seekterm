@@ -6,10 +6,11 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 - All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Built userscript: "Hermes TUI for DeepSeek" (v0.11.5)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.12.1)
 - Target: `https://chat.deepseek.com/*`
-- Live test: blocks stream on answers by default and return to text; `/blocks-all` holds persistent
-  blocks, `/blocks-play` replays the latest answer's block flow with auto-scroll.
+- Live test: prompt and prior context blockify when an answer starts, the new answer flows in complete visual rows at a
+  lower rate, then every target restores original text character by character; `/blocks-all` holds
+  persistent blocks and `/blocks-play` replays the complete flow with auto-scroll.
 
 The earlier ChatGPT version is preserved in [`archive/chatgpt/`](archive/chatgpt/README.md). Its
 Tampermonkey copy ("Hermes TUI for ChatGPT", v0.1.3) remains installed but disabled. The older

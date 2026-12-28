@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.1 — 2026-12-27
+
+- Reveal frozen block rows as complete visual lines (with the first line of a target available
+  immediately), while keeping the new-answer/context/text-restore rate hierarchy.
+- Preserve the overlay's known message prefix when DeepSeek temporarily unmounts offscreen rows, so
+  prompt and prior-answer context remain part of every block phase and are restored together.
+
+## 0.12.0 — 2026-12-27
+
+- At the start of every response, blockify the input prompt and the existing context answers, then
+  restore every block target to original text character by character once the answer and its block
+  queue are complete. The prompt and answer start their text restoration together.
+- Keep every block's colour and geometry fixed once it appears; the chat rows and their block bodies
+  are now preserved during streaming, and new live content is captured in complete visual lines.
+- Raise the block rate to 320 blocks/second for the new answer, 1,600 for prior context, and 1,920
+  for block removal, with `/blocks-play` replaying the full prompt/context/answer flow.
+
 ## 0.11.5 — 2026-12-27
 
 - Trim shared empty art edges without moving each angle's rotation center, add

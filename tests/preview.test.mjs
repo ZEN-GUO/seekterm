@@ -238,6 +238,11 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(rest.canvasDisplay, 'none', 'the block canvas should stay hidden at rest');
     assert.notEqual(rest.bodyFill, 'rgba(0, 0, 0, 0)', 'completed answers must stay readable');
     assert.equal(rest.palette, 'cmyk');
+    const rates = await page.evaluate(() => window.__hermesTui.state.chromaticLayer.rates);
+    assert.ok(rates.live > 48, 'the live answer should reveal faster than the old 48 glyphs/second ceiling');
+    assert.ok(rates.live * 4 <= rates.context, 'the new answer should reveal much more slowly than prior context');
+    assert.ok(rates.context < rates.restore, 'context blocks should reveal slightly slower than they clear');
+    assert.ok(rates.context / rates.restore > 0.7, 'context reveal and text restore should stay close in speed');
 
     const pinned = await page.evaluate(async () => {
       const root = document.getElementById('hermes-tui-host').shadowRoot;
@@ -539,6 +544,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       const messages = root.querySelector('#ht-messages');
       const bodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
       const live = bodies[bodies.length - 1];
+      const prompt = [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop();
       const canvas = root.querySelector('.ht-chromatic-overlay');
       return {
         busy: window.__hermesTui.state.busy,
@@ -547,10 +553,13 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         holdAll: window.__hermesTui.state.chromaticLayer.holdAll,
         total: window.__hermesTui.state.chromaticLayer.total,
         revealed: window.__hermesTui.state.chromaticLayer.revealed,
+        targets: window.__hermesTui.state.chromaticLayer.targets,
         rootActive: messages.classList.contains('chromatic-active'),
+        promptActive: prompt.classList.contains('chromatic-active'),
         liveActive: live.classList.contains('chromatic-active'),
         liveClipped: live.classList.contains('chromatic-clipped'),
         canvas: getComputedStyle(canvas).display,
+        promptFill: getComputedStyle(prompt).webkitTextFillColor,
         liveFill: getComputedStyle(live).webkitTextFillColor
       };
     });
@@ -559,21 +568,55 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(replay.streaming, true);
     assert.equal(replay.holdAll, false);
     assert.ok(replay.revealed > 0 && replay.revealed < replay.total, 'debug replay should reveal the block queue');
-    assert.equal(replay.rootActive, false, 'debug replay should leave completed history as text');
+    assert.equal(replay.rootActive, false, 'debug replay should leave the transcript container as text wiring');
+    assert.equal(replay.promptActive, true, 'the input prompt should become blocks too');
     assert.equal(replay.liveActive, true);
     assert.equal(replay.liveClipped, true);
     assert.equal(replay.canvas, 'block');
+    assert.equal(replay.promptFill, 'rgba(0, 0, 0, 0)');
     assert.equal(replay.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.ok(replay.targets.some((target) => target.kind === 'context'), 'the prompt should be a context target');
+    assert.ok(replay.targets.some((target) => target.kind === 'live'), 'the latest answer should be the live target');
+    await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ live: 2000, context: 2000, restore: 120 }));
+    await page.waitForFunction(() => window.__hermesTui.state.chromaticLayer.phase === 'restore', { timeout: 20000 });
+    const replayRestore = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const prompt = [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop();
+      const live = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')].pop();
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return {
+        phase: layer.phase,
+        promptActive: prompt.classList.contains('chromatic-active'),
+        liveActive: live.classList.contains('chromatic-active'),
+        promptClip: prompt.style.clipPath,
+        liveClip: live.style.clipPath,
+        promptFill: getComputedStyle(prompt).webkitTextFillColor,
+        liveFill: getComputedStyle(live).webkitTextFillColor,
+        targets: layer.targets
+      };
+    });
+    assert.equal(replayRestore.phase, 'restore');
+    assert.equal(replayRestore.promptActive, false, 'text clipping should replace the transparent prompt');
+    assert.equal(replayRestore.liveActive, false, 'text clipping should replace the transparent answer');
+    assert.ok(replayRestore.promptClip && replayRestore.liveClip, 'prompt and answer should restore text at the same time');
+    assert.notEqual(replayRestore.promptFill, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(replayRestore.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.ok(replayRestore.targets.filter((target) => target.kind !== 'context' || target.total > 0).every((target) => target.restored <= target.total));
+    await page.evaluate((saved) => window.__hermesTui.state.chromaticLayer.setChromaticRates(saved), rates);
     await page.waitForFunction(() => {
       const root = document.getElementById('hermes-tui-host').shadowRoot;
       const layer = window.__hermesTui.state.chromaticLayer;
       const live = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')].pop();
+      const prompt = [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop();
       return layer.replaying === false &&
         layer.streaming === false &&
         !root.querySelector('#ht-messages').classList.contains('chromatic-active') &&
         !live.classList.contains('chromatic-active') &&
         !live.classList.contains('chromatic-clipped') &&
         live.style.maxHeight === '' &&
+        !prompt.classList.contains('chromatic-active') &&
+        prompt.style.clipPath === '' &&
+        live.style.clipPath === '' &&
         getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display === 'none';
     }, { timeout: 15000 });
 
@@ -588,6 +631,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       const messages = root.querySelector('#ht-messages');
       const bodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
       const live = bodies[bodies.length - 1];
+      const prompt = [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop();
       const canvas = root.querySelector('.ht-chromatic-overlay');
       const glyph = root.querySelector('.ht-msg.assistant .ht-glyph');
       return {
@@ -595,6 +639,9 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         streaming: window.__hermesTui.state.chromaticLayer.streaming,
         total: window.__hermesTui.state.chromaticLayer.total,
         revealed: window.__hermesTui.state.chromaticLayer.revealed,
+        targets: window.__hermesTui.state.chromaticLayer.targets,
+        promptActive: prompt.classList.contains('chromatic-active'),
+        promptFill: getComputedStyle(prompt).webkitTextFillColor,
         liveActive: live.classList.contains('chromatic-active'),
         liveClipped: live.classList.contains('chromatic-clipped'),
         liveMaxHeight: live.style.maxHeight,
@@ -607,7 +654,10 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     });
     assert.ok(streaming.busy && streaming.streaming, 'the live answer should enter block streaming');
     assert.ok(streaming.total > 0 && streaming.revealed > 0 && streaming.revealed < streaming.total, 'the reveal queue should be mid-stream');
-    assert.equal(streaming.rootActive, false, 'only the live answer should be hidden, not the whole transcript');
+    assert.equal(streaming.rootActive, false, 'the transcript container should stay unfiltered');
+    assert.equal(streaming.promptActive, true, 'the input prompt should become blocks on every response start');
+    assert.equal(streaming.promptFill, 'rgba(0, 0, 0, 0)');
+    assert.ok(streaming.targets.some((target) => target.kind === 'context'), 'completed context should be included in the block phase');
     assert.equal(streaming.liveActive, true);
     assert.equal(streaming.liveClipped, true, 'the live answer should be clipped to its reveal frontier');
     assert.notEqual(streaming.liveMaxHeight, '');
@@ -856,6 +906,94 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
   } finally {
     await browser.close();
     await rm(tempDir, { recursive: true, force: true });
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Chromatic blockifies prompt/context and freezes every shown live block', { timeout: 60_000 }, async () => {
+  const { server, baseUrl } = await startServer(ROOT);
+  const browser = await chromium.launch({ headless: true, executablePath: chromePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.goto(`${baseUrl}/deepseek/preview.html`);
+    await page.waitForFunction(() => window.__hermesTui?.state?.built && window.__hermesTui.state.messages.length >= 2);
+    await page.evaluate(() => {
+      const pairs = [...document.querySelectorAll('#messages .ds-message')].slice(0, 2);
+      const container = document.querySelector('#messages');
+      const fragment = document.createDocumentFragment();
+      for (const message of pairs) fragment.appendChild(message.cloneNode(true));
+      container.prepend(fragment);
+    });
+    await page.waitForFunction(() => window.__hermesTui.state.messages.length >= 4, { timeout: 10000 });
+    await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ live: 4000, context: 4000, restore: 4000 }));
+    await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(true));
+    await page.waitForFunction(() => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return window.__hermesTui.state.busy && layer.phase === 'reveal' &&
+        layer.targets.filter((target) => target.kind === 'context').length >= 3 &&
+        layer.targets.some((target) => target.kind === 'live' && target.lines > 0);
+    }, { timeout: 15000 });
+    const before = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const liveBodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
+      const live = liveBodies[liveBodies.length - 1];
+      live.dataset.stability = 'live-answer';
+      const layer = window.__hermesTui.state.chromaticLayer;
+      return {
+        lineCount: layer.targets.find((target) => target.kind === 'live').lines,
+        items: layer.debugItems.map((item) => ({ text: item.text, seed: item.seed, seq: item.seq, rect: item.rect })),
+        context: layer.targets.filter((target) => target.kind === 'context').map((target) => ({
+          active: target.active,
+          total: target.total,
+          lines: target.lines
+        })),
+        oldAssistantActive: liveBodies.slice(0, -1).some((body) => body.classList.contains('chromatic-active')),
+        promptActive: [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop().classList.contains('chromatic-active')
+      };
+    });
+    assert.ok(before.items.length > 0, 'the live answer should have frozen block lines before it grows');
+    assert.ok(before.lineCount > 0);
+    assert.ok(before.context.length >= 3, 'the prompt and the older context answer should be context targets');
+    assert.ok(before.context.every((target) => target.active && target.lines > 0), 'every context target should show blocks');
+    assert.equal(before.oldAssistantActive, true, 'already-output assistant answers should become blocks again');
+    assert.equal(before.promptActive, true, 'the input prompt should become blocks');
+    await page.evaluate(() => {
+      const markdown = [...document.querySelectorAll('#messages .ds-message')].pop().querySelector('.ds-markdown');
+      const paragraph = document.createElement('p');
+      paragraph.textContent = 'Streamed stability segment. Appending new native output must not move, recolor or resize any block that has already appeared. 新的流式输出不应改变已经出现的色块。'.repeat(2);
+      markdown.appendChild(paragraph);
+    });
+    await page.waitForFunction((previousLines) => {
+      const layer = window.__hermesTui.state.chromaticLayer;
+      const live = layer.targets.find((target) => target.kind === 'live');
+      return layer.phase === 'reveal' && live && live.lines > previousLines;
+    }, before.lineCount, { timeout: 15000 });
+    const after = await page.evaluate(() => {
+      const root = document.getElementById('hermes-tui-host').shadowRoot;
+      const liveBodies = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')];
+      const live = liveBodies[liveBodies.length - 1];
+      return {
+        marker: live.dataset.stability || '',
+        items: window.__hermesTui.state.chromaticLayer.debugItems.map((item) => ({ text: item.text, seed: item.seed, seq: item.seq, rect: item.rect })),
+        liveActive: live.classList.contains('chromatic-active'),
+        promptActive: [...root.querySelectorAll('.ht-msg.user > .ht-body')].pop().classList.contains('chromatic-active')
+      };
+    });
+    assert.equal(after.marker, 'live-answer', 'streamed text updates must preserve the live block target element');
+    assert.ok(after.items.length > before.items.length, 'new live lines should join the frozen block queue');
+    assert.equal(after.liveActive, true);
+    assert.equal(after.promptActive, true);
+    for (let i = 0; i < before.items.length; i++) {
+      const previous = before.items[i];
+      const current = after.items[i];
+      assert.equal(current.text, previous.text, `glyph ${i} should keep its text`);
+      assert.equal(current.seq, previous.seq, `glyph ${i} should keep its stable style sequence`);
+      assert.equal(current.seed, previous.seed, `glyph ${i} should keep its colour seed`);
+      assert.deepEqual(current.rect, previous.rect, `glyph ${i} should keep its frozen geometry`);
+    }
+    await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
+  } finally {
+    await browser.close();
     await new Promise((resolve) => server.close(resolve));
   }
 });
