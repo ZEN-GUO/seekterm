@@ -550,7 +550,9 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => {
       const layer = window.__hermesTui.state.chromaticLayer;
-      return layer.replaying === true && layer.streaming === true && layer.revealed > 0 && layer.revealed < layer.total;
+      const prompt = layer.targets.find((target) => target.prompt);
+      return layer.replaying === true && layer.streaming === true && layer.phase === 'reveal' &&
+        prompt && prompt.revealed > 0 && prompt.revealed < prompt.total;
     }, { timeout: 8000 });
     await page.evaluate(() => {
       const api = window.__hermesTui;
@@ -592,16 +594,15 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     assert.equal(replay.replaying, true);
     assert.equal(replay.streaming, true);
     assert.equal(replay.holdAll, false);
-    assert.ok(replay.revealed > 0 && replay.revealed < replay.total, 'debug replay should reveal the block queue');
     assert.equal(replay.rootActive, false, 'debug replay should leave the transcript container as text wiring');
     assert.equal(replay.promptActive, false, 'the prompt should stay visible until its characters convert');
-    assert.equal(replay.liveActive, false, 'message text should not be hidden globally during conversion');
+    assert.equal(replay.liveActive, true, 'the live answer text should be hidden behind its direct block cover');
     assert.ok(replay.promptClip, 'converted prompt characters should be clipped while their blocks cover them');
-    assert.ok(replay.liveClip, 'converted answer characters should be clipped while their blocks cover them');
+    assert.equal(replay.liveClip, '', 'direct live blocks should not use the context text clip');
     assert.equal(replay.liveClipped, false, 'the live body should keep its full text layout while converting');
     assert.equal(replay.canvas, 'block');
     assert.notEqual(replay.promptFill, 'rgba(0, 0, 0, 0)');
-    assert.notEqual(replay.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.equal(replay.liveFill, 'rgba(0, 0, 0, 0)');
     assert.ok(replay.targets.some((target) => target.kind === 'context'), 'the prompt should be a context target');
     assert.ok(replay.targets.some((target) => target.kind === 'live'), 'the latest answer should be the live target');
     const multiRowFormulas = replay.formulaOrders.filter((group) => group.rows > 1 && group.cols > 1);
@@ -685,7 +686,8 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       'short prompt targets should reserve a visible conversion window');
     await page.waitForFunction(() => {
       const layer = window.__hermesTui.state.chromaticLayer;
-      return layer.total > 0 && layer.revealed > 0 && layer.revealed < layer.total;
+      const live = layer.targets.find((target) => target.kind === 'live');
+      return layer.phase === 'reveal' && live && live.tail > 0;
     }, { timeout: 8000 });
     await page.evaluate(() => {
       const api = window.__hermesTui;
@@ -725,19 +727,20 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       };
     });
     assert.ok(streaming.busy && streaming.streaming, 'the live answer should enter block streaming');
-    assert.ok(streaming.total > 0 && streaming.revealed > 0 && streaming.revealed < streaming.total, 'the reveal queue should be mid-stream');
+    assert.ok(streaming.total > 0, 'the live answer should have block items');
     assert.equal(streaming.rootActive, false, 'the transcript container should stay unfiltered');
     assert.equal(streaming.promptActive, false, 'the input prompt should stay text until its characters convert');
     assert.ok(streaming.promptClip, 'the converted prompt prefix should be clipped away');
     assert.notEqual(streaming.promptFill, 'rgba(0, 0, 0, 0)');
     assert.ok(streaming.targets.some((target) => target.kind === 'context'), 'completed context should be included in the block phase');
-    assert.equal(streaming.liveActive, false, 'the live answer should stay visible outside its converted prefix');
-    assert.ok(streaming.liveClip, 'the live answer should hide only converted characters');
+    assert.ok(streaming.targets.some((target) => target.kind === 'live' && target.tail > 0), 'the in-progress tail line should have direct blocks');
+    assert.equal(streaming.liveActive, true, 'the live answer text should be fully hidden behind direct blocks');
+    assert.equal(streaming.liveClip, '', 'direct live blocks should not use the context text clip');
     assert.equal(streaming.liveClipped, false, 'the live answer should not be height-clipped to its block frontier');
     assert.equal(streaming.liveMaxHeight, '');
     assert.equal(streaming.canvas, 'block');
-    assert.notEqual(streaming.liveFill, 'rgba(0, 0, 0, 0)');
-    assert.notEqual(streaming.liveUserSelect, 'none', 'unconverted live text should remain selectable');
+    assert.equal(streaming.liveFill, 'rgba(0, 0, 0, 0)');
+    assert.equal(streaming.liveUserSelect, 'none', 'generated live text should stay hidden while blocks cover it');
     assert.notEqual(streaming.glyphFill, 'rgba(0, 0, 0, 0)');
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
     await page.waitForFunction(() => window.__hermesTui.state.busy === false);
@@ -748,8 +751,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
       revealed: window.__hermesTui.state.chromaticLayer.revealed,
       canvas: getComputedStyle(document.getElementById('hermes-tui-host').shadowRoot.querySelector('.ht-chromatic-overlay')).display
     }));
-    assert.equal(draining.streaming, true, 'the queue should keep flowing after generation ends');
-    assert.ok(draining.revealed < draining.total, 'the capped block queue should still have work left');
+    assert.equal(draining.streaming, true, 'the block phase should stay active while the final text settles');
     assert.equal(draining.canvas, 'block');
     await page.evaluate(() => window.__hermesTui.setBlockRate(2000));
     await page.waitForFunction(() => {
@@ -1063,8 +1065,8 @@ test('Chromatic blockifies prompt/context and freezes every shown live block', {
     });
     assert.equal(after.marker, 'live-answer', 'streamed text updates must preserve the live block target element');
     assert.ok(after.items.length > before.items.length, 'new live lines should join the frozen block queue');
-    assert.equal(after.liveActive, false, 'the live target should stay visible outside its converted prefix');
-    assert.ok(after.liveClip, 'the live target should hide its converted prefix with a clip');
+    assert.equal(after.liveActive, true, 'the live target text should stay hidden while new blocks join');
+    assert.equal(after.liveClip, '', 'direct live blocks should not use a text clip');
     assert.equal(after.promptActive, false);
     assert.ok(after.promptClip);
     for (let i = 0; i < before.items.length; i++) {
@@ -1075,20 +1077,26 @@ test('Chromatic blockifies prompt/context and freezes every shown live block', {
       assert.equal(current.seed, previous.seed, `glyph ${i} should keep its colour seed`);
       assert.deepEqual(current.rect, previous.rect, `glyph ${i} should keep its frozen geometry`);
     }
-    await page.evaluate(() => window.__hermesTui.state.chromaticLayer.setChromaticRates({ live: 4000 }));
-    await page.waitForFunction(() => {
-      const layer = window.__hermesTui.state.chromaticLayer;
-      return layer.streaming && layer.phase === 'reveal' && layer.total > 0 && layer.revealed >= layer.total;
-    }, { timeout: 3000 });
     const trailing = await page.evaluate(() => {
       const root = document.getElementById('hermes-tui-host').shadowRoot;
       const live = [...root.querySelectorAll('.ht-msg.assistant > .ht-body')].pop();
       const target = window.__hermesTui.state.chromaticLayer.targets.find((item) => item.kind === 'live');
-      return { finalized: target.finalized, clip: live.style.clipPath, text: live.textContent };
+      return {
+        finalized: target.finalized,
+        active: live.classList.contains('chromatic-active'),
+        clip: live.style.clipPath,
+        fill: getComputedStyle(live).webkitTextFillColor,
+        tail: target.tail,
+        canvas: getComputedStyle(root.querySelector('.ht-chromatic-overlay')).display,
+        text: live.textContent
+      };
     });
     assert.equal(trailing.finalized, false, 'the live target should still be growing while busy');
-    assert.notEqual(trailing.clip, 'polygon(0px 0px, 0px 0px, 0px 0px)',
-      'uncaptured trailing live text must stay visible after the captured queue catches up');
+    assert.equal(trailing.active, true, 'the live target text should stay hidden while the tail grows');
+    assert.equal(trailing.clip, '', 'direct live blocks should not use a clip');
+    assert.equal(trailing.fill, 'rgba(0, 0, 0, 0)');
+    assert.ok(trailing.tail > 0, 'the current streaming line should be covered by the direct block tail');
+    assert.equal(trailing.canvas, 'block');
     assert.ok(trailing.text.length > 0);
     await page.evaluate(() => window.__HERMES_TUI_PREVIEW__.forceBusy(false));
   } finally {

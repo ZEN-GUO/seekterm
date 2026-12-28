@@ -1,6 +1,6 @@
 {
   "name": "hermes-tui",
-  "version": "0.13.2",
+  "version": "0.13.3",
   "private": true,
   "type": "module",
   "description": "DeepSeek web terminal overlay for chat.deepseek.com: fixed terminal-cell typography, Windows/macOS mono font stack, files, reasoning, KaTeX math and responsive shell.",

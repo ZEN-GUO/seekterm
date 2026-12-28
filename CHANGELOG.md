@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.3 — 2026-12-28
+
+- Render newly generated answer text directly as blocks: the live DOM text is hidden from the first
+  token, completed lines and the current in-progress tail line are covered immediately, and
+  non-formula blocks follow the generation cadence instead of a fixed reveal rate. Multi-row display
+  formula grids still reveal diagonally, and restoration starts only after the full block structure
+  (including formula waves) is ready.
+- Use DeepSeek's native new-chat SPA control for `/new`, avoiding the full page reload and white
+  flash.
+
 ## 0.13.2 — 2026-12-27
 
 - Animate the active response marker with the CLI Kit planning spinner.

@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.13.2)
+## Current scope (v0.13.3)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -72,20 +72,23 @@ is the main variant; the ChatGPT version is archived at
   `/blocks` can toggle the Canvas layer adapted from `../chromatic/engine.js`. It is not a
   permanent block mode. At the start of every response, the input prompt and every existing
   user/assistant `.ht-body` become conversion targets; the new answer is captured in complete visual
-  lines. Text stays visible while it is being converted: blocks appear character by character over
-  the text, and an inverse CSS clip hides exactly the characters whose blocks have appeared. Prompt
-  targets keep a **420 ms minimum conversion window** so short prompts are visibly animated; long
-  context answers convert at **1,600 blocks/second**, and the live answer converts at **320
-  blocks/second**. The original message rows stay in place and are not rebuilt on each streamed
+  lines. Prompt and prior-context text stays visible while it is converted: blocks appear character
+  by character over the text, and an inverse CSS clip hides exactly the characters whose blocks have
+  appeared. Prompt targets keep a **420 ms minimum conversion window** so short prompts are visibly
+  animated; long context answers convert at **1,600 blocks/second**. The new answer is different:
+  its raw DOM text is hidden from the first token and blocks cover it directly, including the
+  current unfinished tail line. Non-formula live blocks follow the generation cadence (they are not
+  rate-limited), while multi-row display formula grids still sweep diagonally at the **320
+  blocks/second** live rate. The original message rows stay in place and are not rebuilt on each streamed
   token. Hanzi become one full square each, exactly the font-size square; Latin and other narrow
   glyphs become letter-width bars of the same height. There is no gutter between adjacent blocks or
   bars. Wide-glyph selection uses Unicode rather than font metrics, so the block classification is
   stable across fonts. Message glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
   Once a line's blocks have been captured, their geometry and style sequence are frozen: later
   streamed output cannot move, resize or recolour them. The live answer keeps its normal full-height
-  layout and its unconverted streaming text stays visible, including the current partial line. If
-  the model finishes first, the queued blocks keep converting; after the final queue and a short
-  hold, every target starts text restoration together. Blocks disappear in reading order at **1,920
+  layout, but its raw text remains hidden behind the direct block cover while it streams. When the
+  model finishes, the final line is frozen, the remaining formula waves finish, and after a short
+  hold every target starts text restoration together. Blocks disappear in reading order at **1,920
   blocks/second** while the original DOM text is revealed through a complementary CSS clip; the
   input prompt and new answer begin that text reveal at the same time. The layer caches target
   geometry and only draws visible blocks; scroll and layout changes redraw from the cache; content
@@ -243,17 +246,16 @@ The test chats used for this pass are synthetic and safe to inspect:
 - **KaTeX display math** — a follow-up in the `12*17=204` chat asked for a display integral and an
   inline `E = mc^2`; the overlay showed both with one `.katex-display`, no fallback and no raw math
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
-- **Chromatic stream and debug modes (v0.13.1)** — the installed Tampermonkey script was reloaded on
-  the real DeepSeek page. A live response showed the prompt target converting over multiple visible
-  frames (420 ms floor), a multi-row matrix display formula exposing a 4×6 diagonal conversion and
-  reverse restoration order, and the unconverted trailing text staying on screen. A production
-  scroll-up test kept the overlay at `scrollTop: 0` while a new response arrived and its reveal ran.
-  Switching tabs produced a fully blocked target set (all targets reported `revealed === total`)
-  followed by an in-place all-blocks-to-text restoration with a 220 ms hold. The final state cleared
-  every clip and canvas. In a long synthetic conversation where DeepSeek temporarily unmounted
-  offscreen rows, the overlay retained every message body and included them as
-  prompt/context/live block targets; `/blocks-play` replayed the full transcript flow without
-  changing scroll.
+- **Chromatic stream and debug modes (v0.13.3)** — the installed Tampermonkey script was reloaded
+  on the real DeepSeek page. A live response showed the prompt target converting over multiple
+  visible frames (420 ms floor), while the newly streaming answer target stayed text-transparent
+  with an empty clip path, a non-empty current-line block tail, and blocks drawn directly over the
+  answer; after generation it returned cleanly to text. A multi-row matrix display formula exposed
+  a 4×6 diagonal conversion and reverse restoration order. A production scroll-up test kept the
+  overlay at `scrollTop: 0` while a new response arrived and its reveal ran. Switching tabs produced
+  a fully blocked target set followed by an in-place all-blocks-to-text restoration with a 220 ms
+  hold; the final state cleared every clip and canvas. `/new` was driven through DeepSeek's native
+  new-chat control and changed the URL in the same document, avoiding a reload/white flash.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,
@@ -365,12 +367,13 @@ running a build first.
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
 - Long table columns scroll horizontally instead of wrapping.
 - Chromatic blocks are a visual layer, not a redaction tool: the message text remains in the DOM
-  and stays in the accessibility tree; conversion hides the already-covered prefix from painting
-  with a CSS clip. During a response, every existing user/assistant message body converts, not only
-  the live answer. Complete lines are frozen before display; a live line that is still changing is
-  held until its line break, but its raw streaming text remains visible until converted. Conversion
-  runs character by character at 320 blocks/second for the new answer and 1,600 for context; text
-  restoration consumes 1,920 blocks/second. The transcript opts out of browser scroll anchoring
+  and stays in the accessibility tree. Prompt and prior-context conversion hides the already-covered
+  prefix from painting with a CSS clip; the live answer's DOM text is hidden and covered directly by
+  blocks. During a response, every existing user/assistant message body converts, not only the live
+  answer. Complete lines are frozen before display; the current live tail line is mirrored directly
+  by blocks. Prompt/context conversion runs at 1,600 blocks/second and multi-row formula waves at the
+  320 blocks/second live rate; other live blocks follow generation cadence. Text restoration
+  consumes 1,920 blocks/second. The transcript opts out of browser scroll anchoring
   (`overflow-anchor: none`); `/blocks-all`, `/blocks-play`, and the tab-switch transition leave the
   scroll position alone, and normal generation only follows the bottom when the reader was already
   near it before sending.

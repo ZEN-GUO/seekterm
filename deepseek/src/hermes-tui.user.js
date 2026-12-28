@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.13.2
+// @version      0.13.3
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -76,7 +76,7 @@
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.13.2';
+  const VERSION = '0.13.3';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -1543,6 +1543,8 @@
         revealOrder: [],
         restoreOrder: [],
         formulaGroups: new Map(),
+        formulaAnimations: new Map(),
+        tailItems: [],
         width: 0,
         height: 0
       };
@@ -1587,6 +1589,8 @@
           const restore = [...group.items].sort((a, b) =>
             (b.formulaRow + b.formulaCol) - (a.formulaRow + a.formulaCol) ||
             b.formulaRow - a.formulaRow || b.formulaCol - a.formulaCol);
+          group.revealOrder = reveal;
+          group.restoreOrder = restore;
           revealOrder.push(...reveal);
           restoreOrder.push(...restore);
         } else {
@@ -1671,6 +1675,7 @@
       const target = createTargetState(el, 'live');
       target.finalized = false;
       el.classList.remove('chromatic-active', 'chromatic-clipped');
+      el.classList.add('chromatic-active');
       el.style.maxHeight = '';
       el.style.clipPath = '';
       session.live = target;
@@ -1703,6 +1708,7 @@
       target.width = captured.width;
       target.height = captured.height;
       if (!captured.lines.length) {
+        target.tailItems = [];
         if (forceAll) target.finalized = true;
         return false;
       }
@@ -1740,6 +1746,27 @@
       }
       target.itemCount = target.nextSeq;
       if (added) rebuildTargetOrders(target);
+      if (forceAll) {
+        target.tailItems = [];
+      } else {
+        const tail = [];
+        let tailSeq = target.nextSeq;
+        const tailLines = captured.lines.slice(target.lines.length);
+        for (const line of tailLines) {
+          for (const item of line.items) {
+            item.seq = tailSeq;
+            item.seed = makeSeed(item.text, tailSeq);
+            tailSeq++;
+            if (item.formulaRows > 1) continue;
+            tail.push(item);
+          }
+        }
+        target.tailItems = tail;
+      }
+      for (const group of target.formulaGroups.values()) {
+        if (!(group.rows > 1) || target.formulaAnimations.has(group.key)) continue;
+        target.formulaAnimations.set(group.key, { startedAt: performance.now(), revealed: 0 });
+      }
       if (added && !target.revealClockStart) target.revealClockStart = performance.now();
       if (forceAll) target.finalized = true;
       return added > 0;
@@ -1750,6 +1777,40 @@
         return Math.min(contextRate, target.itemCount / (CHROMATIC_PROMPT_MIN_MS / 1000));
       }
       return contextRate;
+    }
+    function updateDirectLive(target, now) {
+      let complete = true;
+      for (const group of target.formulaGroups.values()) {
+        if (!(group.rows > 1)) continue;
+        let state = target.formulaAnimations.get(group.key);
+        if (!state) {
+          state = { startedAt: now, revealed: 0 };
+          target.formulaAnimations.set(group.key, state);
+        }
+        if (!state.startedAt) state.startedAt = now;
+        const total = group.revealOrder ? group.revealOrder.length : group.items.length;
+        const reach = Math.min(total, Math.floor(((now - state.startedAt) / 1000) * revealRate + 1e-6));
+        state.revealed = Math.max(state.revealed, reach);
+        if (state.revealed < total) complete = false;
+      }
+      return complete;
+    }
+    function directLiveItems(target) {
+      const visible = new Set();
+      for (const group of target.formulaGroups.values()) {
+        if (!(group.rows > 1)) continue;
+        const reveal = group.revealOrder || group.items;
+        const state = target.formulaAnimations.get(group.key);
+        const count = state ? Math.min(state.revealed, reveal.length) : 0;
+        for (let i = 0; i < count; i++) visible.add(reveal[i]);
+      }
+      const items = [];
+      for (const item of target.revealOrder) {
+        if (item.formulaRows > 1 && !visible.has(item)) continue;
+        items.push(item);
+      }
+      if (target.tailItems && target.tailItems.length) items.push(...target.tailItems);
+      return items;
     }
     function updateTargetReveal(target, now) {
       if (!target.itemCount) return;
@@ -2012,12 +2073,22 @@
           }
         }
         for (const target of session.targets) {
-          updateTargetReveal(target, now);
-          if (target.revealedItems < target.itemCount) allRevealed = false;
+          if (target.kind === 'live') {
+            target.revealedItems = target.itemCount;
+            if (!updateDirectLive(target, now)) allRevealed = false;
+          } else {
+            updateTargetReveal(target, now);
+            if (target.revealedItems < target.itemCount) allRevealed = false;
+          }
         }
         for (const target of session.targets) {
-          const clip = convertedClipPath(target, target.revealedItems);
-          if (target.el.style.clipPath !== clip) target.el.style.clipPath = clip;
+          if (target.kind === 'live') {
+            target.el.classList.add('chromatic-active');
+            if (target.el.style.clipPath) target.el.style.clipPath = '';
+          } else {
+            const clip = convertedClipPath(target, target.revealedItems);
+            if (target.el.style.clipPath !== clip) target.el.style.clipPath = clip;
+          }
         }
         if (session.liveFinalized && allRevealed) {
           if (!session.readyAt) session.readyAt = now;
@@ -2035,7 +2106,10 @@
       const entries = [];
       for (const target of session.targets) {
         if (session.phase === 'reveal') {
-          if (target.revealedItems > 0) {
+          if (target.kind === 'live') {
+            const items = directLiveItems(target);
+            if (items.length) entries.push({ el: target.el, items });
+          } else if (target.revealedItems > 0) {
             entries.push({ el: target.el, items: target.revealOrder.slice(0, target.revealedItems) });
           }
         } else if (target.restoreItems < target.itemCount) {
@@ -2048,6 +2122,7 @@
         for (const target of session.targets) {
           if (target.revealedItems < target.itemCount) { needMore = true; break; }
         }
+        if (!allRevealed) needMore = true;
         if (session.liveFinalized && allRevealed) needMore = true;
         if (session.generationDone && !session.liveFinalized) needMore = true;
       } else if (session.phase === 'restore') {
@@ -2243,6 +2318,7 @@
           kind: target.kind,
           prompt: target.isPrompt,
           lines: target.lines.length,
+          tail: target.tailItems ? target.tailItems.length : 0,
           total: target.itemCount,
           revealed: target.revealedItems,
           restored: target.restoreItems,
@@ -3391,10 +3467,34 @@
     }
   }
 
+  function findNativeNewChatControl() {
+    const label = /^(开启新对话|新对话|新建对话|New chat)$/i;
+    for (const span of document.querySelectorAll('body *')) {
+      if (span.children.length || !label.test((span.textContent || '').trim())) continue;
+      const control = span.closest('a, button, [role="button"], [tabindex="0"]') || span.parentElement;
+      if (control) return control;
+    }
+    return null;
+  }
+
   function openNewChat() {
     if (window.__HERMES_TUI_PREVIEW__) {
       window.__HERMES_TUI_PREVIEW__.newChat();
       closeOverlay();
+      return;
+    }
+    if (location.pathname === '/' && sessionIdFromPage() === '') {
+      closeOverlay();
+      focusComposer();
+      return;
+    }
+    const control = findNativeNewChatControl();
+    if (control) {
+      const before = location.href;
+      control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      window.setTimeout(() => {
+        if (location.href === before) location.href = 'https://chat.deepseek.com/';
+      }, 700);
       return;
     }
     location.href = 'https://chat.deepseek.com/';
