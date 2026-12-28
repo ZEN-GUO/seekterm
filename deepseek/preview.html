@@ -346,6 +346,34 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
     })();
     return;
   }
+  if (demo === 'spinner' || demo === 'gradient') {
+    (async () => {
+      const api = await ready();
+      const preview = window.__HERMES_TUI_PREVIEW__;
+      const answer = 'Here is a preview of the planning spinner and Gradient Sweep while an answer is being generated. The input returns after generation ends.';
+      while (true) {
+        preview.newChat();
+        const messages = document.querySelector('#messages');
+        const user = document.createElement('div');
+        user.className = 'ds-message';
+        user.innerHTML = '<div class="fbb737a4">Show me the response animation.</div>';
+        const assistant = document.createElement('div');
+        assistant.className = 'ds-message';
+        assistant.innerHTML = '<div class="ds-markdown ds-assistant-message-main-content"></div>';
+        messages.append(user, assistant);
+        const body = assistant.firstElementChild;
+        preview.forceBusy(true);
+        for (let i = 0; i < answer.length; i += 2) {
+          body.textContent = answer.slice(0, i + 2);
+          await wait(90);
+        }
+        preview.forceBusy(false);
+        await waitFor(() => !api.state.busy, 5000);
+        await wait(2500);
+      }
+    })();
+    return;
+  }
   if (demo === 'stream') {
     (async () => {
       const api = await ready();

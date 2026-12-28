@@ -3,6 +3,34 @@
 This project is an independent, unaffiliated experiment. It vendors or embeds
 the following third-party work:
 
+## CLI Kit planning spinner
+
+The planning spinner frames and timing are adapted from
+[benjilx/cli-kit](https://github.com/benjilx/cli-kit), commit
+`76e7ffc1e621b5e484a6c90bb470c967d7ee46fa`.
+
+MIT License
+
+Copyright (c) 2026 Ben Gordon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## KaTeX
 
 KaTeX 0.19.2 is embedded in the built userscript (JavaScript, CSS and WOFF2
@@ -33,7 +61,8 @@ SOFTWARE.
 
 A symbol-only DejaVu Sans Mono subset is embedded as `HTMonoSymbols` for
 box-drawing and kaomoji glyphs. A separate DejaVu Sans Mono subset covers ASCII
-and block characters for the whale art.
+and block characters for the whale art, and a DejaVu Sans subset supplies the
+planning spinner's braille characters.
 Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved; DejaVu changes are
 in the public domain. Distributed under the Bitstream Vera license; the full
 license is in `deepseek/assets/fonts/licenses/DejaVu-Bitstream-Vera.txt`.

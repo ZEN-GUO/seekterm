@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2 — 2026-12-27
+
+- Animate the active response marker with the CLI Kit planning spinner.
+- Replace the composer input with a fast Gradient Sweep while generating;
+  retain the prompt marker and restore the input and its draft afterward.
+- Keep both effects still when the system requests reduced motion.
+
 ## 0.13.1 — 2026-12-27
 
 - Animate all four artworks during response generation with pre-rendered 3D

@@ -854,7 +854,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         const panel = root.querySelector('#ht-panel');
         const footer = root.querySelector('.ht-footer');
         const tabs = root.querySelector('#ht-tabs');
-        const input = root.querySelector('#ht-input');
+        const input = root.querySelector('#ht-input:not([hidden]), .ht-progress:not([hidden])');
         const active = root.querySelector('.ht-tab.active');
         const logo = root.querySelector('.ht-logo');
         const hero = root.querySelector('.ht-hero');
@@ -1780,8 +1780,10 @@ test('3D height frames animate all artwork inside a stable layout', { timeout: 6
       await page.setViewportSize({ width, height: 1000 });
       for (const [style, command] of [['color', '/art-whale-color'], ['ansi', '/art-whale-ansi'],
         ['logo-color', '/art-logo-color'], ['logo-ansi', '/art-logo-ansi']]) {
-        await input.fill(command);
-        await input.press('Enter');
+        await page.keyboard.press('Control+k');
+        const picker = page.locator('.ht-modal-input');
+        await picker.fill(command);
+        await picker.press('Enter');
         const samples = await page.evaluate(() => {
           const root = document.getElementById('hermes-tui-host').shadowRoot;
           const api = window.__hermesTui, state = api.state;

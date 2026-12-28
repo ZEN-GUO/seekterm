@@ -5,8 +5,9 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 - Local preview: <http://127.0.0.1:4331/deepseek/preview.html>
 - All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
+- Planning spinner and Gradient Sweep demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=gradient>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Built userscript: "Hermes TUI for DeepSeek" (v0.13.1)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.13.2)
 - Target: `https://chat.deepseek.com/*`
 - Live test: prompt/prior context conversion, diagonal multi-row display math, and one-shot
   all-blocks-to-text tab switches; `/blocks-all` holds its anchor, `/blocks-play` replays in place,

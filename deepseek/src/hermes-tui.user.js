@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.13.1
+// @version      0.13.2
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -76,7 +76,7 @@
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.13.1';
+  const VERSION = '0.13.2';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -289,6 +289,10 @@
     search: null,
     busy: false,
     busySince: 0,
+    progressEl: null,
+    progressCell: null,
+    progressTimer: 0,
+    progressHadFocus: false,
     startedAt: Date.now(),
     sending: false,
     follow: true,
@@ -2365,6 +2369,15 @@
     .ht-glyph { font-family: var(--glyph-font); font-weight: 700; color: var(--label); user-select: none; white-space: pre; }
     .ht-msg.user .ht-body { color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
     .ht-msg.assistant .ht-glyph { color: var(--accent); font-weight: 400; }
+    /* Planning frames and timing from benjilx/cli-kit, MIT; see THIRD_PARTY_NOTICES.md. */
+    .ht-glyph.ht-planning::before { font-family: 'HTPlanning', sans-serif; content: '⠋'; animation: ht-planning 1s steps(1, end) infinite; }
+    @keyframes ht-planning {
+      0% { content: '⠋'; } 10% { content: '⠙'; } 20% { content: '⠹'; }
+      30% { content: '⠸'; } 40% { content: '⠼'; } 50% { content: '⠴'; }
+      60% { content: '⠦'; } 70% { content: '⠧'; } 80% { content: '⠇'; }
+      90% { content: '⠏'; }
+    }
+    @media (prefers-reduced-motion: reduce) { .ht-glyph.ht-planning::before { animation: none; } }
     .ht-msg.assistant .ht-body { color: var(--text); min-width: 0; }
     .ht-msg.system .ht-glyph { color: var(--muted); font-weight: 400; }
     .ht-msg.system .ht-body { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2431,6 +2444,9 @@
     #ht-input { flex: 1 1 auto; min-width: 0; width: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 0; background: transparent; color: var(--text); caret-color: var(--accent); line-height: var(--term-line); min-height: calc(1em * var(--term-line)); max-height: 30vh; max-height: 30dvh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
     #ht-input::placeholder { color: var(--muted); opacity: 0.9; }
     #ht-input::selection { background: var(--selection); color: var(--text); }
+    #ht-input[hidden], .ht-progress[hidden] { display: none; }
+    .ht-progress { flex: 1 1 auto; min-width: 0; max-width: 60ch; overflow: hidden; min-height: calc(1em * var(--term-line)); white-space: nowrap; line-height: var(--term-line); user-select: none; pointer-events: none; }
+    .ht-progress-cell { position: absolute; visibility: hidden; pointer-events: none; }
     .ht-suggest { position: absolute; left: var(--term-gutter); right: var(--term-gutter); bottom: 100%; margin-bottom: 0.1em; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 0.25em 0; max-height: 42vh; max-height: 42dvh; overflow: auto; z-index: 3; }
     .ht-suggest[hidden] { display: none; }
     .ht-suggest-row { display: grid; grid-template-columns: 2ch minmax(0, min(30ch, 55%)) minmax(0, 1fr); gap: 1ch; padding: 0.2em 0.75em; cursor: pointer; align-items: baseline; }
@@ -2585,6 +2601,8 @@
           <div class="ht-composer">
             <span class="ht-prompt" aria-hidden="true">❯</span>
             <textarea id="ht-input" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="DeepSeek terminal composer"></textarea>
+            <span class="ht-progress" aria-hidden="true" hidden></span>
+            <span class="ht-progress-cell" aria-hidden="true">0</span>
           </div>
         </div>
       </div>
@@ -2636,6 +2654,8 @@
     state.overlaysEl = app.querySelector('#ht-overlays');
     state.suggestEl = app.querySelector('#ht-suggest');
     state.inputEl = app.querySelector('#ht-input');
+    state.progressEl = app.querySelector('.ht-progress');
+    state.progressCell = app.querySelector('.ht-progress-cell');
     state.statusEl = app.querySelector('#ht-status');
     state.panelEls.cwd = app.querySelector('#ht-cwd');
     state.panelEls.session = app.querySelector('#ht-session-id');
@@ -2729,6 +2749,7 @@
     if (state.app) state.app.hidden = !state.enabled;
     if (state.returnBtn) state.returnBtn.classList.toggle('show', !state.enabled);
     if (state.chromaticLayer) state.chromaticLayer.setEnabled(state.enabled && state.blocks);
+    syncComposerProgress();
     if (state.enabled) {
       scheduleRefresh(0);
       tickWhale();
@@ -2736,6 +2757,47 @@
     } else {
       closeOverlay();
       state.overlay = null;
+    }
+  }
+
+  const PROGRESS_PALETTE = ['#151923', '#222D44', '#344B7D', '#6088ED', '#A2BAFF'];
+
+  function drawComposerProgress() {
+    if (!state.progressEl || state.progressEl.hidden) return;
+    const cellWidth = state.progressCell.getBoundingClientRect().width;
+    if (!cellWidth) return;
+    const width = Math.max(1, Math.min(60, Math.floor(state.progressEl.clientWidth / cellWidth)));
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tick = reduced ? 12 : Math.floor(performance.now() / 60);
+    const head = tick % (width + 16) - 8;
+    state.progressEl.innerHTML = Array.from({ length: width }, (_, i) => {
+      const level = Math.max(0, 4 - Math.floor(Math.abs(i - head) / 2));
+      return `<span style="color:${PROGRESS_PALETTE[level]}">━</span>`;
+    }).join('');
+  }
+
+  function syncComposerProgress() {
+    if (!state.inputEl || !state.progressEl) return;
+    const active = state.enabled && state.busy;
+    const wasHidden = state.inputEl.hidden;
+    if (active && !state.inputEl.hidden) {
+      state.progressHadFocus = state.shadow.activeElement === state.inputEl;
+      hideSuggestions();
+    }
+    state.inputEl.hidden = active;
+    state.progressEl.hidden = !active;
+    if (!active && wasHidden && state.enabled) autoGrow();
+    if (active && !state.progressTimer) {
+      drawComposerProgress();
+      state.progressTimer = window.setInterval(drawComposerProgress, 60);
+    } else if (!active && state.progressTimer) {
+      window.clearInterval(state.progressTimer);
+      state.progressTimer = 0;
+      if (state.enabled && state.progressHadFocus && !state.overlay && document.hasFocus() &&
+          (!document.activeElement || document.activeElement === document.body || document.activeElement === state.host)) {
+        focusComposer();
+      }
+      state.progressHadFocus = false;
     }
   }
 
@@ -2848,7 +2910,7 @@
   }
 
   function renderMessages(force) {
-    const signature = JSON.stringify(state.messages.map((m) => [m.role, m.content, m.thinking || ''])) + '|' + JSON.stringify(state.localRows.map((r) => [r.after, r.level, r.text]));
+    const signature = JSON.stringify(state.messages.map((m) => [m.role, m.content, m.thinking || ''])) + '|' + JSON.stringify(state.localRows.map((r) => [r.after, r.level, r.text])) + '|' + state.busy;
     if (!force && signature === state.signature) return false;
     state.signature = signature;
 
@@ -2905,6 +2967,10 @@
         rows.push(node);
       } else {
         const node = ensureRow(`m:${i}:assistant`, 'message', 'ht-msg assistant', '┊');
+        const marker = node.querySelector('.ht-glyph');
+        const planning = state.busy && i === state.messages.length - 1;
+        marker.classList.toggle('ht-planning', planning);
+        marker.textContent = planning ? '' : '┊';
         const body = node.querySelector('.ht-body');
         const thinking = msg.thinking
           ? `<details class="ht-think" open><summary>Thinking <span class="ht-think-meta">· ${esc(String(msg.thinking.length))} chars</span></summary><div class="ht-think-body">${renderMarkdown(msg.thinking)}</div></details>`
@@ -3061,6 +3127,7 @@
     }
     if (!busy) state.busySince = 0;
     state.busy = busy;
+    syncComposerProgress();
     if (state.chromaticLayer) state.chromaticLayer.setBusy(busy);
     if (tabRequest) {
       state.tabTransitionPending = !busy && !state.sending
@@ -3689,7 +3756,7 @@ ${COMMAND_GROUPS.map((group) => {
   // ── Composer ────────────────────────────────────────────────────────
   function autoGrow() {
     const input = state.inputEl;
-    if (!input) return;
+    if (!input || input.hidden) return;
     input.style.height = 'auto';
     const viewportHeight = window.visualViewport?.height || window.innerHeight;
     input.style.height = Math.min(input.scrollHeight, Math.round(viewportHeight * 0.3)) + 'px';

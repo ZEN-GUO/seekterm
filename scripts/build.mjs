@@ -25,6 +25,7 @@ const CHECK = process.argv.includes('--check');
 
 const FONT_FACES = [
   ['HTMonoSymbols', 'dejavu-sans-mono-symbols.woff2', '400'],
+  ['HTPlanning', 'dejavu-sans-planning.woff2', '400'],
   ['HTWhaleMono', 'dejavu-mono-whale.woff2', '400']
 ];
 
