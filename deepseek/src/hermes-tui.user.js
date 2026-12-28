@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hermes TUI for DeepSeek
 // @namespace    local.hermes-tui.deepseek
-// @version      0.12.1
+// @version      0.12.2
 // @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
@@ -72,7 +72,7 @@
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.12.1';
+  const VERSION = '0.12.2';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -1530,9 +1530,8 @@
       target.width = captured.width;
       target.height = captured.height;
       target.finalized = true;
-      target.revealClockStart = performance.now() - (target.lines[0].items.length / contextRate) * 1000;
-      el.classList.add('chromatic-active');
-      el.classList.remove('chromatic-clipped');
+      target.revealClockStart = performance.now();
+      el.classList.remove('chromatic-active', 'chromatic-clipped');
       el.style.maxHeight = '';
       el.style.clipPath = '';
       session.targets.push(target);
@@ -1545,8 +1544,8 @@
       if (prior) dropTarget(prior);
       const target = createTargetState(el, 'live');
       target.finalized = false;
-      el.classList.add('chromatic-active', 'chromatic-clipped');
-      el.style.maxHeight = '0px';
+      el.classList.remove('chromatic-active', 'chromatic-clipped');
+      el.style.maxHeight = '';
       el.style.clipPath = '';
       session.live = target;
       session.targets.push(target);
@@ -1592,9 +1591,7 @@
         added++;
       }
       target.itemCount = target.nextSeq;
-      if (added && !target.revealClockStart) {
-        target.revealClockStart = performance.now() - (target.lines[0].items.length / revealRate) * 1000;
-      }
+      if (added && !target.revealClockStart) target.revealClockStart = performance.now();
       if (forceAll) target.finalized = true;
       return added > 0;
     }
@@ -1606,19 +1603,7 @@
       if (!target.revealClockStart) target.revealClockStart = now;
       const elapsed = Math.max(0, now - target.revealClockStart);
       const allowed = Math.min(target.itemCount, Math.floor((elapsed / 1000) * targetRate(target) + 1e-6));
-      let shown = 0;
-      for (const line of target.lines) {
-        if (shown + line.items.length > allowed) break;
-        shown += line.items.length;
-      }
-      target.revealedItems = Math.max(target.revealedItems, shown);
-    }
-    function setLiveHeight(target) {
-      if (!target || target.kind !== 'live') return;
-      target.el.classList.add('chromatic-clipped');
-      let bottom = 0;
-      for (let i = 0; i < target.revealedItems; i++) bottom = Math.max(bottom, target.items[i].bottom);
-      target.el.style.maxHeight = `${target.revealedItems ? Math.ceil(bottom + 2) : 0}px`;
+      target.revealedItems = Math.max(target.revealedItems, allowed);
     }
     function clearLiveHeight(el) {
       if (!el) return;
@@ -1648,6 +1633,24 @@
         return `polygon(0px 0px, ${boundary}px 0px, ${boundary}px ${bottom}px, 0px ${bottom}px)`;
       }
       return `polygon(0px 0px, ${width}px 0px, ${width}px ${top}px, ${boundary}px ${top}px, ${boundary}px ${bottom}px, 0px ${bottom}px)`;
+    }
+    function convertedClipPath(target, count) {
+      if (count <= 0) return '';
+      if (count >= target.itemCount) return 'polygon(0px 0px, 0px 0px, 0px 0px)';
+      let consumed = 0;
+      let current = null;
+      for (const line of target.lines) {
+        if (count <= consumed + line.items.length) {
+          current = line;
+          break;
+        }
+        consumed += line.items.length;
+      }
+      if (!current) return '';
+      const boundary = target.items[count - 1].rect.right;
+      const rect = target.el.getBoundingClientRect();
+      if (!(rect.width > 0) || !(rect.height > 0)) return '';
+      return `polygon(${boundary}px ${current.top}px, ${rect.width}px ${current.top}px, ${rect.width}px ${rect.height}px, 0px ${rect.height}px, 0px ${current.bottom}px, ${boundary}px ${current.bottom}px)`;
     }
     function beginRestore(now) {
       if (!session || session.phase !== 'reveal') return;
@@ -1814,8 +1817,8 @@
           if (target.revealedItems < target.itemCount) allRevealed = false;
         }
         for (const target of session.targets) {
-          target.el.classList.add('chromatic-active');
-          if (target.kind === 'live') setLiveHeight(target);
+          const clip = convertedClipPath(target, target.revealedItems);
+          if (target.el.style.clipPath !== clip) target.el.style.clipPath = clip;
         }
         if (state.follow && state.scrollEl) state.scrollEl.scrollTop = state.scrollEl.scrollHeight;
         if (session.liveFinalized && allRevealed) {

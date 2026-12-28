@@ -6,7 +6,7 @@ is the main variant; the ChatGPT version is archived at
 
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.12.1)
+## Current scope (v0.12.2)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -67,27 +67,28 @@ is the main variant; the ChatGPT version is archived at
 - **Chromatic streaming blocks (experimental)** — enabled by default for real DeepSeek answers;
   `/blocks` can toggle the Canvas layer adapted from `../chromatic/engine.js`. It is not a
   permanent block mode. At the start of every response, the input prompt and every existing
-  user/assistant `.ht-body` become blocks; the new answer is captured in complete visual lines and
-  revealed in complete visual rows (the first row appears immediately), while prompt and prior context
-  reveal their completed rows at **1,600 blocks/second**. The pacing uses a **320 blocks/second**
-  character ceiling for the live answer.
-  Text is hidden behind the blocks, but the original message rows stay in place and are not rebuilt
-  on each streamed token. Hanzi become one full square each, exactly the font-size square; Latin and
-  other narrow glyphs become letter-width bars of the same height. There is no gutter between
-  adjacent blocks or bars. Wide-glyph selection uses Unicode rather than font metrics, so the block
-  classification is stable across fonts. Message glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
+  user/assistant `.ht-body` become conversion targets; the new answer is captured in complete visual
+  lines. Text stays visible while it is being converted: blocks appear character by character over
+  the text, and an inverse CSS clip hides exactly the characters whose blocks have appeared. Prompt
+  and prior context convert at **1,600 blocks/second**; the live answer converts at **320
+  blocks/second**. The original message rows stay in place and are not rebuilt on each streamed
+  token. Hanzi become one full square each, exactly the font-size square; Latin and other narrow
+  glyphs become letter-width bars of the same height. There is no gutter between adjacent blocks or
+  bars. Wide-glyph selection uses Unicode rather than font metrics, so the block classification is
+  stable across fonts. Message glyphs (`.ht-glyph`, e.g. `❯`/`┊`) stay readable.
   Once a line's blocks have been captured, their geometry and style sequence are frozen: later
-  streamed output cannot move, resize or recolour them. The live answer is clipped to the reveal
-  frontier so scrolling follows the blocks. If the model finishes first, the queued blocks keep
-  flowing; after the final queue and a short hold, every target starts text restoration together.
-  Blocks disappear in reading order at **1,920 blocks/second** while the original DOM text is
-  revealed through a CSS clip; the input prompt and new answer begin that text reveal at the same
-  time. The layer caches target geometry and only draws visible blocks; scroll and layout changes
-  redraw from the cache; content inside collapsed `<details>` is excluded so reasoning blocks
-  collapse with the text. Inline KaTeX is covered by a continuous row of blocks across each formula
-  fragment, aligned with neighboring text. Display KaTeX becomes a continuous grid of same-height
-  blocks with rounded outer corners. While a target is blockified its text is not selectable, so the
-  original words are not exposed through selection. Blocks never remain as the resting live mode.
+  streamed output cannot move, resize or recolour them. The live answer keeps its normal full-height
+  layout and its unconverted streaming text stays visible, including the current partial line. If
+  the model finishes first, the queued blocks keep converting; after the final queue and a short
+  hold, every target starts text restoration together. Blocks disappear in reading order at **1,920
+  blocks/second** while the original DOM text is revealed through a complementary CSS clip; the
+  input prompt and new answer begin that text reveal at the same time. The layer caches target
+  geometry and only draws visible blocks; scroll and layout changes redraw from the cache; content
+  inside collapsed `<details>` is excluded so reasoning blocks collapse with the text. Inline KaTeX
+  is covered by a continuous row of blocks across each formula fragment, aligned with neighboring
+  text. Display KaTeX becomes a continuous grid of same-height blocks with rounded outer corners.
+  Converted characters are hidden from painting by that clip while their text remains in the DOM;
+  unconverted text stays visible. Blocks never remain as the resting live mode.
   The two block-display debug modes are: `/blocks-all` keeps the whole transcript as blocks
   (session-only, off by default), and `/blocks-play` replays the prompt/context/answer flow with
   auto-scroll (repeat the command to stop).
@@ -227,13 +228,13 @@ The test chats used for this pass are synthetic and safe to inspect:
 - **KaTeX display math** — a follow-up in the `12*17=204` chat asked for a display integral and an
   inline `E = mc^2`; the overlay showed both with one `.katex-display`, no fallback and no raw math
   tokens. This was also covered by the offline test with synthetic native `.katex` fixtures.
-- **Chromatic stream and debug modes (v0.12.1)** — the installed Tampermonkey script was reloaded on
-  the real DeepSeek page. Starting a synthetic response turned the input prompt and prior context
-  into blocks, streamed the new answer through its frozen whole-line queue, then restored original
-  text for prompt and answer together. `/blocks-play` replayed the full transcript flow and
-  `/blocks-all` held the whole transcript as blocks before toggling back. In a long synthetic
-  conversation where DeepSeek temporarily unmounted offscreen rows, the overlay retained every message body (ten in the final test) and included them as
-  prompt/context/live block targets.
+- **Chromatic stream and debug modes (v0.12.2)** — the installed Tampermonkey script was reloaded on
+  the real DeepSeek page. Starting a synthetic response kept the prompt, prior context and new answer
+  text visible while their characters converted to blocks one at a time, then restored original text
+  for prompt and answer together. `/blocks-play` replays the full transcript flow and `/blocks-all`
+  holds the whole transcript as blocks before toggling back. In a long synthetic conversation where
+  DeepSeek temporarily unmounted offscreen rows, the overlay retained every message body (ten in the
+  final test) and included them as prompt/context/live block targets.
 - **Tabs** — switching tabs, reload persistence, and the `+ new` entry were checked; tests left
   several benign session tabs open.
 - **Responsive** — the offline Chrome test covers 18 viewports across portrait, wide, square,
@@ -344,12 +345,13 @@ running a build first.
 - The session picker only shows links already rendered by DeepSeek (no paging/loading more history).
 - The tab strip keeps at most 7 recent chats and does not sort or pin permanently.
 - Long table columns scroll horizontally instead of wrapping.
-- Chromatic blocks are a visual layer, not a redaction tool: live text remains in the DOM with
-  transparent fill and stays in the accessibility tree, but blockified text is deliberately
-  non-selectable. During a response, every existing user/assistant message body is blockified, not
-  only the live answer. Complete lines are frozen before display; a live line that is still changing
-  is held until its line break. Reveal/pacing is line-based under a 320 blocks/second character
-  ceiling for the new answer and 1,600 for context; text restoration consumes 1,920 blocks/second.
+- Chromatic blocks are a visual layer, not a redaction tool: the message text remains in the DOM
+  and stays in the accessibility tree; conversion hides the already-covered prefix from painting
+  with a CSS clip. During a response, every existing user/assistant message body converts, not only
+  the live answer. Complete lines are frozen before display; a live line that is still changing is
+  held until its line break, but its raw streaming text remains visible until converted. Conversion
+  runs character by character at 320 blocks/second for the new answer and 1,600 for context; text
+  restoration consumes 1,920 blocks/second.
   If DeepSeek temporarily unmounts offscreen rows while streaming, the overlay keeps the known
   message prefix so those prompt/context rows remain in the block animation.
 - Retrying, editing or branching messages is not mirrored; use a native DeepSeek control for that.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.2 — 2026-12-27
+
+- Convert visible text to blocks in place: characters stay on screen until their blocks appear, then
+  are hidden with an inverse CSS clip. Prompt/context and the live answer now use this same
+  text-to-block conversion instead of hiding the whole target before the block queue starts.
+- Keep the live answer at full height while converting, so its unconverted text (including the
+  current streaming line) remains visible; restoration uses the complementary clip to reveal text
+  as blocks disappear.
+
 ## 0.12.1 — 2026-12-27
 
 - Reveal frozen block rows as complete visual lines (with the first line of a target available

@@ -6,9 +6,9 @@ Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 - All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
 - Install URL: <http://127.0.0.1:4331/deepseek/hermes-tui.user.js>
-- Built userscript: "Hermes TUI for DeepSeek" (v0.12.1)
+- Built userscript: "Hermes TUI for DeepSeek" (v0.12.2)
 - Target: `https://chat.deepseek.com/*`
-- Live test: prompt and prior context blockify when an answer starts, the new answer flows in complete visual rows at a
+- Live test: prompt and prior context stay visible while characters convert to blocks when an answer starts; the new answer converts at a
   lower rate, then every target restores original text character by character; `/blocks-all` holds
   persistent blocks and `/blocks-play` replays the complete flow with auto-scroll.
 
