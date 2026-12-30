@@ -16,8 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = path.join(ROOT, 'deepseek', 'src', 'hermes-tui.user.js');
-const OUTPUT = path.join(ROOT, 'deepseek', 'hermes-tui.user.js');
+const SOURCE = path.join(ROOT, 'deepseek', 'src', 'seekterm.user.js');
+const OUTPUT = path.join(ROOT, 'deepseek', 'seekterm.user.js');
 const KATEX_DIST = path.join(ROOT, 'node_modules', 'katex', 'dist');
 const FONT_DIR = path.join(ROOT, 'deepseek', 'assets', 'fonts');
 const WHALE_FRAMES_PATH = path.join(ROOT, 'deepseek', 'assets', 'whale', 'frames.json');
@@ -277,5 +277,5 @@ await writeFile(OUTPUT, builtScript, 'utf8');
 const bytes = Buffer.byteLength(builtScript, 'utf8');
 console.log(
   `built ${path.relative(ROOT, OUTPUT)} · ${bytes.toLocaleString()} bytes · ` +
-  `Hermes TUI ${projectPkg.version} · KaTeX ${katexPkg.version} · ${fontFaceLabel}`
+  `SeekTerm ${projectPkg.version} · KaTeX ${katexPkg.version} · ${fontFaceLabel}`
 );

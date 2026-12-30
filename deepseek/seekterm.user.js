@@ -1,8 +1,10 @@
 // ==UserScript==
-// @name         Hermes TUI for DeepSeek
-// @namespace    local.hermes-tui.deepseek
-// @version      0.13.4
-// @description  DeepSeek web terminal overlay for chat.deepseek.com, with KaTeX math and native controls
+// @name         SeekTerm for DeepSeek
+// @namespace    local.seekterm.deepseek
+// @version      0.14.0
+// @description  Terminal-style overlay for chat.deepseek.com with Chromatic block streaming, KaTeX and native controls
+// @homepageURL  https://github.com/ZEN-GUO/seekterm
+// @supportURL   https://github.com/ZEN-GUO/seekterm/issues
 // Fonts: OS-native mono stack (Menlo/SF Mono/Consolas + NSimSun/PingFang SC fallback);
 // tiny DejaVu symbol and whale subsets are embedded (Bitstream Vera).
 // @match        https://chat.deepseek.com/*
@@ -84,7 +86,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
   const CHROMATIC_DONE_HOLD_MS = 120;
   const WIDE_GLYPH_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\u2E80-\u2FFF\u3000-\u303F\uFF00-\uFFEF]/u;
   const MAX_TABS = 7;
-  const VERSION = '0.13.4';
+  const VERSION = '0.14.0';
   const KATEX_RUNTIME = typeof __HERMES_KATEX_RUNTIME__ !== 'undefined' ? __HERMES_KATEX_RUNTIME__ : null;
   const KATEX_VERSION = typeof __HERMES_KATEX_VERSION__ === 'string' ? __HERMES_KATEX_VERSION__ : null;
   const KATEX_CSS = typeof __HERMES_KATEX_CSS__ === 'string' ? __HERMES_KATEX_CSS__ : '';
@@ -2380,7 +2382,7 @@ const __HERMES_KATEX_CSS__ = "@font-face{font-family:KaTeX_AMS;font-style:normal
       /* Terminal metrics:
          - one 12px monospace cell with a 1.4 row height; window size never rescales type
          - horizontal rhythm is measured in character cells, vertical rhythm in rows
-         - component tiers follow terminal columns (Hermes TUI-style)
+         - component tiers follow terminal columns (Hermes Agent TUI-style)
          - a 1440px max column keeps line length and proportions sane on ultra-wide screens
          - height queries compact decorative chrome; JS fits the status rule to the measured width */
       --ui-font: 12px;

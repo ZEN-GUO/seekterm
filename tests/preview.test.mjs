@@ -63,7 +63,7 @@ function startServer(root) {
 test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 }, async () => {
   const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
   const katexPkg = JSON.parse(await readFile(path.join(ROOT, 'node_modules', 'katex', 'package.json'), 'utf8'));
-  const builtSize = (await readFile(path.join(ROOT, 'deepseek', 'hermes-tui.user.js'))).length;
+  const builtSize = (await readFile(path.join(ROOT, 'deepseek', 'seekterm.user.js'))).length;
   assert.ok(builtSize < 4_000_000, 'built script should remain compact with bundled animation frames');
   const executablePath = chromePath();
   assert.ok(executablePath, 'no Chrome binary found (set CHROME_PATH to run the browser tests)');
@@ -74,7 +74,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
     executablePath,
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
-  const tempDir = await mkdtemp(path.join(tmpdir(), 'hermes-tui-test-'));
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'seekterm-test-'));
   const fixturePath = path.join(tempDir, 'upload-fixture.txt');
   await writeFile(fixturePath, 'DeepSeek upload fixture\nline 2\n');
 
@@ -957,7 +957,7 @@ test('preview: KaTeX, uploads, tabs and responsive layout', { timeout: 90_000 },
         { id: 'terminal', title: 'Terminal notes', href: `${location.origin}${location.pathname}#terminal` },
         { id: 'theme', title: 'Theme study', href: `${location.origin}${location.pathname}#theme` },
         { id: 'older', title: 'Older notes', href: `${location.origin}${location.pathname}#older` },
-        { id: 'demo', title: 'Web harness notes', href }
+        { id: 'demo', title: 'SeekTerm notes', href }
       ];
       localStorage.setItem('hermesTui.deepseek.tabs.v1', JSON.stringify(seed));
     });
@@ -1450,7 +1450,7 @@ test('whale animation assets have complete, unclipped frames', async () => {
 });
 
 test('embedded art keeps a shared crop for every angle and bob height', async () => {
-  const script = await readFile(path.join(ROOT, 'deepseek/hermes-tui.user.js'), 'utf8');
+  const script = await readFile(path.join(ROOT, 'deepseek/seekterm.user.js'), 'utf8');
   const payload = name => {
     const prefix = `  const ${name} = `;
     const line = script.split('\n').find(item => item.startsWith(prefix));

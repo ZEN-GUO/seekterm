@@ -1,13 +1,13 @@
 {
-  "name": "hermes-tui",
-  "version": "0.13.4",
+  "name": "seekterm",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
-  "description": "DeepSeek web terminal overlay for chat.deepseek.com: fixed terminal-cell typography, Windows/macOS mono font stack, files, reasoning, KaTeX math and responsive shell.",
+  "description": "Terminal-style overlay for chat.deepseek.com with Chromatic block streaming, KaTeX, persistent tabs and a responsive shell.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node --check deepseek/src/hermes-tui.user.js && node scripts/build.mjs --check",
-    "test": "node --check deepseek/src/hermes-tui.user.js && node scripts/build.mjs && node --test tests/*.test.mjs",
+    "check": "node --check deepseek/src/seekterm.user.js && node scripts/build.mjs --check",
+    "test": "node --check deepseek/src/seekterm.user.js && node scripts/build.mjs && node --test tests/*.test.mjs",
     "serve": "python3 -m http.server 4331 --bind 127.0.0.1"
   },
   "engines": {

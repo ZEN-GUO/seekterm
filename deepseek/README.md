@@ -1,12 +1,15 @@
-# Hermes TUI for DeepSeek
+# SeekTerm for DeepSeek
 
 A terminal-styled overlay for **chat.deepseek.com**, visually derived from Hermes Agent's TUI. This
 is the main variant; the ChatGPT version is archived at
 [`../archive/chatgpt/`](../archive/chatgpt/README.md).
 
+For installation and the project overview, see the [top-level README](../README.md). This file keeps
+the detailed implementation, metric and live-verification notes.
+
 ![Live DeepSeek run: persistent tabs and a DeepThink reasoning block](live-deepseek.png)
 
-## Current scope (v0.13.4)
+## Current scope (v0.14.0)
 
 - **Transcript** — reads `.ds-message` rows. Assistant markdown comes from
   `.ds-markdown.ds-assistant-message-main-content`; code blocks come from `.md-code-block` with their
@@ -207,7 +210,7 @@ queries for the surrounding layout:
 References: [Chrome for Developers — Responsive design](https://developer.chrome.com/docs/modern-web-guidance/guides/css/responsive-design),
 [web.dev — Media features and viewport dimensions](https://web.dev/learn/design/media-features).
 
-### How Hermes TUI itself handles aspect ratios
+### How Hermes Agent's TUI handles aspect ratios
 
 Hermes Agent's TUI is cell-grid based, so its "responsive design" is primarily column-tiering:
 
@@ -286,10 +289,13 @@ The test chats used for this pass are synthetic and safe to inspect:
 
 ## Files
 
-- `hermes-tui.user.js` — generated installable Tampermonkey userscript (`@match
+- `seekterm.user.js` — generated installable Tampermonkey userscript (`@match
   https://chat.deepseek.com/*`). It is self-contained and embeds the KaTeX runtime/fonts.
-- `src/hermes-tui.user.js` — editable source; this is the file to edit. `scripts/build.mjs` injects
+- `src/seekterm.user.js` — editable source; this is the file to edit. `scripts/build.mjs` injects
   KaTeX and the tiny symbol fallback before creating the installable file.
+- Internal `ht-*` CSS classes, `hermesTui.*` storage keys and the `window.__hermesTui` debug handle
+  retain their original prefixes for compatibility; the public project and userscript identity are
+  SeekTerm.
 - `assets/fonts/` — DejaVu symbol fallback, its glyph input and license, plus the documented
   Windows/macOS font-fallback strategy; see its `README.md`.
 - `preview.html` — offline mock with native classes for a bilingual Chinese/English conversation,
@@ -309,14 +315,14 @@ The test chats used for this pass are synthetic and safe to inspect:
 
 ## Preview / install
 
-Stable userscript: <https://github.com/ZEN-GUO/hermes-tui/releases/latest/download/hermes-tui.user.js>
+Stable userscript: <https://github.com/ZEN-GUO/seekterm/releases/latest/download/seekterm.user.js>
 
 For local development, start the preview server from the repository root:
 
 ```sh
 python3 -m http.server 4331 --bind 127.0.0.1
 # preview: http://127.0.0.1:4331/deepseek/preview.html
-# install: http://127.0.0.1:4331/deepseek/hermes-tui.user.js
+# install: http://127.0.0.1:4331/deepseek/seekterm.user.js
 ```
 
 The preview never contacts DeepSeek. The userscript only matches `chat.deepseek.com` and operates
@@ -336,7 +342,7 @@ The project now has a local git repository (branch `main`) with a build and offl
 
 ```sh
 npm install
-npm run build      # regenerates deepseek/hermes-tui.user.js
+npm run build      # regenerates deepseek/seekterm.user.js
 npm run check      # syntax + metadata + build-output freshness
 npm test           # build, then run the offline Chrome test suite
 ```
@@ -347,9 +353,9 @@ static server and a fresh browser context, so it does not touch the user's brows
 DeepSeek session. Tests cover KaTeX output, source math extraction, complex Markdown, the simulated
 file picker, upload/attachment state, tab seeding and 18 viewport sizes.
 
-Edit `deepseek/src/hermes-tui.user.js` — not the generated file. The build requires the pinned
+Edit `deepseek/src/seekterm.user.js` — not the generated file. The build requires the pinned
 `katex@0.19.2` dev dependency and the font files under `assets/fonts/`; it produces a deterministic
-output. `deepseek/hermes-tui.user.js` is committed so the preview/install URL keeps working without
+output. `deepseek/seekterm.user.js` is committed so the preview/install URL keeps working without
 running a build first.
 
 ## Reference / notes

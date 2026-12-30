@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0 — 2026-12-29
+
+- Rename the project to **SeekTerm**. The GitHub repository, userscript identity, generated file
+  and documentation now use the SeekTerm name; internal storage keys and `ht-*` identifiers are
+  retained for compatibility. Existing installs should remove the old "Hermes TUI for DeepSeek"
+  userscript before installing SeekTerm.
+- Rewrite the top-level README as a public project overview with installation, features, usage,
+  limits, development and credits sections.
+
 ## 0.13.4 — 2026-12-28
 
 - First public release.

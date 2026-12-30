@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Web harness notes - DeepSeek</title>
+<title>SeekTerm notes - DeepSeek</title>
 <style>
   body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2328; background: #f7f8fa; }
   .native { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
@@ -45,14 +45,14 @@
 <div class="native">
   <aside>
     <div class="new-chat">开启新对话</div>
-    <a href="/a/chat/s/demo" aria-label="Web harness notes">Web harness notes</a>
+    <a href="/a/chat/s/demo" aria-label="SeekTerm notes">SeekTerm notes</a>
     <a href="/a/chat/s/release" aria-label="Release checklist">Release checklist</a>
     <a href="/a/chat/s/terminal-notes" aria-label="Terminal notes">Terminal notes</a>
     <a href="/a/chat/s/theme-study" aria-label="Theme study">Theme study</a>
     <a href="/a/chat/s/older-notes" aria-label="Older notes">Older notes</a>
   </aside>
   <main>
-    <h1>Web harness notes</h1>
+    <h1>SeekTerm notes</h1>
     <div id="messages">
       <div class="ds-message d29f3d7d _63c77b1">
         <div class="fbb737a4">请做一份 bilingual 的 terminal substrate 示例：先成段中文，再成段 English，然后给一段中英文交杂的说明；同时展示 inline KaTeX、display KaTeX，以及 aligned、cases、matrix 等 LaTeX 结构。</div>
@@ -200,7 +200,7 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
     if (!/code|function|program|script/i.test(text)) {
       return '<p>Received. This preview reply is generated locally so the composer bridge and streaming state can be checked without a model call.</p><ul><li>DeepSeek textarea -> input event</li><li>primary circle -> native send</li><li>terminal transcript</li></ul>';
     }
-    return '<p>Here is a small example, rendered with the DeepSeek code block shape that the harness extracts.</p><div class="md-code-block md-code-block-light"><div class="md-code-block-banner-wrap"><div class="md-code-block-banner md-code-block-banner-lite"><span class="d813de27">js</span><span class="code-info-button-text">复制</span></div></div><pre>function add(a, b) {\n  return a + b;\n}\n\nconsole.log(add(2, 3));</pre></div><p>The preview answer is local; no network call leaves this page.</p>';
+    return '<p>Here is a small example, rendered with the DeepSeek code block shape that SeekTerm extracts.</p><div class="md-code-block md-code-block-light"><div class="md-code-block-banner-wrap"><div class="md-code-block-banner md-code-block-banner-lite"><span class="d813de27">js</span><span class="code-info-button-text">复制</span></div></div><pre>function add(a, b) {\n  return a + b;\n}\n\nconsole.log(add(2, 3));</pre></div><p>The preview answer is local; no network call leaves this page.</p>';
   };
 
   textarea.addEventListener('input', setButtons);
@@ -248,7 +248,7 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
   });
   document.querySelectorAll('aside a').forEach((a) => a.addEventListener('click', (event) => {
     event.preventDefault();
-    document.title = (a.getAttribute('aria-label') || 'Web harness notes') + ' - DeepSeek';
+    document.title = (a.getAttribute('aria-label') || 'SeekTerm notes') + ' - DeepSeek';
   }));
   const demoItems = Array.from({ length: 40 }, (_, index) => {
     const number = String(index + 1).padStart(2, '0');
@@ -303,7 +303,7 @@ window.__HERMES_TUI_PREVIEW__ = (() => {
   };
 })();
 </script>
-<script src="/deepseek/hermes-tui.user.js"></script>
+<script src="/deepseek/seekterm.user.js"></script>
 <script>
 (() => {
   const params = new URLSearchParams(location.search);
