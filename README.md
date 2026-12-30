@@ -2,6 +2,8 @@
 
 Current focus: **DeepSeek Chat** → [`deepseek/`](deepseek/README.md)
 
+- GitHub: <https://github.com/ZEN-GUO/hermes-tui>
+- Stable userscript: <https://github.com/ZEN-GUO/hermes-tui/releases/latest/download/hermes-tui.user.js>
 - Local preview: <http://127.0.0.1:4331/deepseek/preview.html>
 - All-blocks Chromatic demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=all>
 - Looping block-stream demo: <http://127.0.0.1:4331/deepseek/preview.html?demo=stream>
@@ -39,11 +41,9 @@ gpt-skin and Cgrun's CRT shell are third-party projects.
 
 ## Development
 
-This directory is a local git worktree with a self-contained build and offline
-browser test harness:
+From the repository root:
 
 ```sh
-cd /home/zenguo/projects/web-script/hermes-tui
 npm install
 npm run build   # deepseek/src/hermes-tui.user.js -> deepseek/hermes-tui.user.js
 npm run check   # syntax, metadata, generated-file freshness
@@ -58,6 +58,5 @@ attribution.
 Serve this directory with:
 
 ```sh
-cd /home/zenguo/projects/web-script/hermes-tui
 python3 -m http.server 4331 --bind 127.0.0.1
 ```

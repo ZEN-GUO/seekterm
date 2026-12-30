@@ -309,8 +309,11 @@ The test chats used for this pass are synthetic and safe to inspect:
 
 ## Preview / install
 
+Stable userscript: <https://github.com/ZEN-GUO/hermes-tui/releases/latest/download/hermes-tui.user.js>
+
+For local development, start the preview server from the repository root:
+
 ```sh
-cd /home/zenguo/projects/web-script/hermes-tui
 python3 -m http.server 4331 --bind 127.0.0.1
 # preview: http://127.0.0.1:4331/deepseek/preview.html
 # install: http://127.0.0.1:4331/deepseek/hermes-tui.user.js

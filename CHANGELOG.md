@@ -2,6 +2,7 @@
 
 ## 0.13.4 — 2026-12-28
 
+- First public release.
 - Extend the Gradient Sweep progress bar to fill the entire composer input width instead of
   stopping at 60 characters.
 
